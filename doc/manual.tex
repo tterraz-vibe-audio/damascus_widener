@@ -1,0 +1,253 @@
+% Damascus Widener - user manual (English version of manuel.tex).
+% pdflatex manual.tex (three passes); captures in captures/.
+% Copyright (C) 2026 Damascus authors - SPDX-License-Identifier: GPL-3.0-or-later
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{bronze}{HTML}{B07A30}
+\definecolor{violet}{HTML}{6A50C0}
+\definecolor{ink}{HTML}{24201E}
+
+\newcommand{\ctl}[1]{\textsf{\textbf{#1}}}   % name of an element of the interface
+\newcommand{\dB}{\,dB}
+\newcommand{\dBFS}{\,dBFS}
+\setlist{itemsep=1pt,topsep=3pt}
+\emergencystretch=3em
+\graphicspath{{./}{captures/}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textcolor{bronze}{\textsf{\textbf{DAMASCUS}}}~\textcolor{violet}{\textsf{WIDENER}}\\[4pt]
+\large Stereo widener --- user manual and description of the algorithm}
+\author{Version 1.0.0}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\includegraphics[width=\textwidth]{etched.png}
+\end{center}
+
+\tableofcontents
+
+% ==============================================================================================
+\section{Overview}
+
+Damascus Widener makes a sound wider without making it weaker in mono. It takes the mid of the
+sound (what is common to left and right), turns the phase of its mids and highs with a chain of
+allpass filters, and adds the result to the left channel and subtracts it from the right one. The two
+channels then differ, so the ear hears width; but their sum, the mono sound, is \textbf{exactly the
+input's}: nothing cancels when the mix is played in mono, on a phone or in a club.
+
+The lows below \ctl{ABOVE} are left as they come, so the kick and the bass stay in the centre; with
+\ctl{MONO BASS}, the lows of the whole stereo image are also made mono. The algorithm is the
+\emph{Width} of the Thumpsten kick generator, applied here to any stereo or mono track.
+
+Damascus Widener is free software (GPL~3 or later). It comes as a VST3 and CLAP plugin for Windows
+and Linux, and as an LV2 plugin for Linux. It adds no latency.
+
+% ==============================================================================================
+\section{Installation}
+
+\paragraph{Windows (64-bit).} Run the installer \texttt{Damascus-Widener-1.0.0-setup.exe}; or copy
+the folder \texttt{damascus\_widener.vst3} into
+\texttt{C:\textbackslash Program Files\textbackslash Common Files\textbackslash VST3\textbackslash}
+and, if your music software reads CLAP, \texttt{damascus\_widener.clap} into
+\texttt{C:\textbackslash Program Files\textbackslash Common Files\textbackslash CLAP\textbackslash}.
+
+\paragraph{Linux (x86-64).} Copy \texttt{damascus\_widener.vst3} into \texttt{\textasciitilde/.vst3/},
+\texttt{damascus\_widener.clap} into \texttt{\textasciitilde/.clap/}, or \texttt{damascus\_widener.lv2}
+into \texttt{\textasciitilde/.lv2/}.
+
+Then rescan the plugins in your music software: Damascus Widener shows up as a stereo effect
+(category \emph{Spatial}).
+
+% ==============================================================================================
+\section{Getting started in one minute}
+
+\begin{enumerate}
+\item Insert Damascus Widener on a lead, a pad, a synth or a vocal: the \emph{Default} preset spreads
+  everything above 300\,Hz at 50\,\%.
+\item Turn \ctl{WIDTH} up or down to taste; watch the \ctl{CORRELATION} bar fall as the sound gets wider.
+\item Press \ctl{MONO}: you hear the mono sum, the same as without the plugin. Press it again.
+\item On a whole mix or a bass-heavy sound, raise \ctl{ABOVE} so that the lows stay centred, and turn
+  \ctl{MONO BASS} up to make the lows of the input mono as well.
+\end{enumerate}
+
+% ==============================================================================================
+\section{The interface}
+
+The window (900\,$\times$\,440, resizable) shows, from left to right, the three sections of the
+signal: \ctl{1 WIDTH}, \ctl{2 RESPONSE}, \ctl{3 OUTPUT}. Every control has a tooltip.
+
+\subsection{Header}
+\begin{itemize}
+\item \textbf{Presets}: the name of the current factory preset (a star after it when you have
+  changed a setting since). Click it, or use the arrows or the mouse wheel over it, to step through
+  the presets.
+\item \ctl{ETCHED | POLISHED}: dark or light theme. The choice is kept for every project on the
+  computer (section~\ref{sec:files}).
+\item \ctl{ACTIVE / BYPASSED}: bypass; the input then passes unchanged (crossfade of 10\,ms).
+\end{itemize}
+
+\subsection{1 WIDTH}
+\begin{itemize}
+\item \ctl{WIDTH} (0 to 100\,\%, 0 = off): the level of the side added from the mid. At 100\,\%,
+  the added side is the mid at $-3$\dB{} ($1/\sqrt2$).
+\item \ctl{ABOVE} (100 to 2000\,Hz): WIDTH spreads the sound above this frequency; below, the
+  added side falls by 24\dB{} per octave and the lows stay as they come.
+\item \ctl{MONO BASS} (off, 20 to 500\,Hz): a high-pass (12\dB{} per octave) on the whole side,
+  that of the input included: below this frequency the sound becomes mono. The mid is not touched.
+\end{itemize}
+
+\subsection{2 RESPONSE}
+For a mono input, the level of the left output (\textcolor{bronze}{bronze}) and of the right output
+(\textcolor{violet}{violet}) over the frequency, and the level of the side (shaded). Above ABOVE the
+two curves take turns: at each frequency the sound leans a little to one side or the other, which
+spreads it; their sum, the mono sum (grey line), stays at 0\dB{} everywhere. Dashed lines mark
+ABOVE and MONO BASS.
+
+\subsection{3 OUTPUT}
+\begin{itemize}
+\item \ctl{OUTPUT} ($-24$ to $+12$\dB): output gain.
+\item \ctl{MONO}: listen to the mono sum $(L+R)/2$ on both channels, to check the sound in mono.
+  It is a listening aid: switch it off before you render.
+\item Meters \ctl{IN}, \ctl{L}, \ctl{R}: peaks of the input and of each output, in dBFS.
+\item \ctl{CORRELATION}: the correlation of the two outputs over the last 300\,ms, from $-1$ to $+1$.
+  $+1$: mono; around 0: unrelated channels, very wide; below 0 (in red): opposite channels, which
+  cancel in mono. Damascus lowers the correlation without ever cancelling the mid.
+\end{itemize}
+
+\begin{center}
+\includegraphics[width=\textwidth]{polished.png}\\[2pt]
+\small The \ctl{POLISHED} theme, preset \emph{Wide, mono bass}.
+\end{center}
+
+\subsection{Using the controls}
+Drag a knob up or down (with Shift: finely), or turn the mouse wheel over it. Double-click or
+Ctrl+click: back to the default. Right-click: type a value, then Enter (Escape cancels).
+
+% ==============================================================================================
+\section{Presets}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{l c c c L}
+\toprule
+Preset & WIDTH & ABOVE & MONO BASS & For \\
+\midrule
+Default & 50\,\% & 300\,Hz & off & a start for most sounds \\
+Subtle & 25\,\% & 500\,Hz & off & a little air, on a bus or a vocal \\
+Wide & 100\,\% & 200\,Hz & off & leads, pads, plucks \\
+Highs only & 100\,\% & 1.5\,kHz & off & width in the highs, the body of the sound centred \\
+Wide, mono bass & 100\,\% & 300\,Hz & 120\,Hz & a mix or a bass-heavy synth \\
+Mono bass only & 0\,\% & 300\,Hz & 150\,Hz & no width: only the lows made mono \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The factory presets are a starting point; they are not yet tuned by ear.
+
+% ==============================================================================================
+\section{The algorithm}\label{sec:algo}
+
+\begin{center}
+\begin{tikzpicture}[node distance=7mm and 9mm, >=Stealth, font=\small,
+  box/.style={draw, rounded corners=2pt, minimum height=7mm, inner sep=4pt}]
+\node (in) {$L,\,R$};
+\node[box, right=of in] (ms) {$m = \tfrac{L+R}{2}$, $s = \tfrac{L-R}{2}$};
+\node[box, right=of ms] (hp) {high-pass ABOVE};
+\node[box, right=of hp] (ap) {12 allpasses};
+\node[box, below=of ap] (g) {$\times\, g$};
+\node[box, below=of ms] (add) {$s + g\,a$};
+\node[box, below=of add] (mb) {MONO BASS};
+\node[box, below=of mb] (out) {$L' = m + \mathrm{side}$, $R' = m - \mathrm{side}$};
+\draw[->] (in) -- (ms);
+\draw[->] (ms) -- node[above]{$m$} (hp);
+\draw[->] (hp) -- (ap);
+\draw[->] (ap) -- node[right]{$a$} (g);
+\draw[->] (g) -- (add);
+\draw[->] (ms) -- node[left]{$s$} (add);
+\draw[->] (add) -- (mb);
+\draw[->] (mb) -- node[right]{side} (out);
+\end{tikzpicture}
+\end{center}
+
+With $m = (L+R)/2$ and $s = (L-R)/2$, the plugin computes
+\[
+a = A\big(H(m)\big), \qquad \mathrm{side} = B\big(s + g\,a\big), \qquad
+L' = m + \mathrm{side}, \quad R' = m - \mathrm{side}, \qquad g = \frac{\text{WIDTH}}{100\sqrt2},
+\]
+where $H$ is the high-pass at ABOVE (two second-order Butterworth sections, 24\dB{} per octave), $A$ a
+chain of 12 second-order allpass filters ($Q = 2$, at $200 \cdot 2^{(k+1/2)/2}$\,Hz, from 238\,Hz to
+10.8\,kHz: two turns of phase per octave) and $B$ the MONO BASS high-pass (second-order
+Butterworth, nothing when off). Hence $L' + R' = 2m = L + R$: \textbf{the mono sum is the input's},
+whatever the settings.
+
+For a mono input ($L = R = x$), $L' = (1 + c)\,x$ and $R' = (1 - c)\,x$ at each frequency, with
+$c = g\,H^2 A B$. Since $|A| = 1$, the level of each channel stays between $1 - g\,|H^2 B|$ and
+$1 + g\,|H^2 B|$: at WIDTH 100\,\%, from $-10.7$ to $+4.7$\dB{} above ABOVE; at 50\,\%, from $-3.8$ to
+$+2.6$\dB. The phase of $A$ turns quickly with the frequency, so the channels take turns every
+quarter of an octave or so: this is what the ear hears as width, with no delay and no comb in the
+mono sum.
+
+Changes are smooth: WIDTH and OUTPUT glide in 20\,ms, ABOVE and MONO BASS glide in frequency (20\,ms),
+MONO and bypass crossfade in 10\,ms. With WIDTH at 0 and MONO BASS off, the output is the input,
+sample for sample.
+
+% ==============================================================================================
+\section{Tips}
+\begin{itemize}
+\item Widening adds level on one channel at some frequencies (up to $+4.7$\dB{} at 100\,\%): a
+  sound that peaked at 0\dBFS{} can go above it on one side. Lower \ctl{OUTPUT} if needed.
+\item On a sound that is already wide, Damascus keeps its side and adds its own: the correlation can
+  go below 0 because of the input. MONO BASS then helps for the lows.
+\item Put it after the distortions and before the reverb: the reverb spreads the width further.
+\item A high ABOVE (1 to 2\,kHz) keeps the attack of a sound centred and spreads only its air.
+\end{itemize}
+
+% ==============================================================================================
+\section{Files, projects and compatibility}\label{sec:files}
+\begin{itemize}
+\item The settings are saved with the project by the host (parameters \texttt{width},
+  \texttt{above}, \texttt{mono\_bass}, \texttt{output}, \texttt{mono\_check} and the bypass); all
+  can be automated.
+\item Preference of the computer (theme), in the file
+  \begin{itemize}
+  \item on Windows: \texttt{\%APPDATA\%\textbackslash Damascus\textbackslash damascus.conf};
+  \item on Linux: \texttt{\textasciitilde/.config/damascus/damascus.conf};
+    if \texttt{\$XDG\_CONFIG\_HOME} is set, the folder \texttt{damascus} is in it.
+  \end{itemize}
+\item Stereo input and output; a mono signal enters through both channels. No latency.
+\end{itemize}
+
+% ==============================================================================================
+\section{Known limitations}
+\begin{itemize}
+\item The factory presets are not yet tuned by ear; there are no user presets yet (save the
+  settings with the presets of your host).
+\item The background pattern of the window is computed when the window opens and when the theme
+  changes: a short pause (0.2 to 0.4\,s).
+\end{itemize}
+
+% ==============================================================================================
+\section{Credits}
+Damascus Widener, \copyright{} 2026 Damascus authors, licence GPL~3 or later (file
+\texttt{COPYING}). It uses DPF (Filipe Coelho, ISC licence), NanoVG (Mikko Mononen, zlib), pugl
+(David Robillard, ISC), the CLAP (MIT) and LV2 (ISC) headers, the DejaVu Sans font and stb (public
+domain); their licences are in \texttt{THIRD\_PARTY\_LICENSES.txt}.
+
+\end{document}
