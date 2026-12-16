@@ -94,6 +94,9 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
   **release `v1.0.0`** (décisions de l'utilisateur du 2026-12-16 : public, manuels courts FR et EN).
   **Tout changement livré demande un nouveau numéro** ; seule la dernière release est gardée (règle des
   autres greffons).
+- Release publiée le 2026-12-16 (commit `43942e3`, étiquette annotée `v1.0.0`, fichiers dans `build/release/1.0.0/`,
+  notes `build/release/notes-1.0.0.md`) ; topics ; ligne sur la page de l'organisation (`7e1c3d7`) ; aperçu social
+  `../logos/apercu_social/damascus_widener.png` **à téléverser à la main** (Settings → Social preview).
 - Non fait : écoute, essai dans un vrai hôte (souris, saisie, redimensionnement), préréglages à l'oreille,
   préréglages de l'utilisateur, A/B, RANDOM, installateur sur un vrai Windows.
 
