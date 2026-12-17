@@ -103,9 +103,11 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
 | `build.sh` | tests (stricts puis options de DPF), rendu, greffons Windows et Linux ; installateur si `installer/damascus.nsi` existe |
 | `dpf/`, `patches/` | DPF copié de Tinplate (même révision `4238e1c`, même correctif VST3) |
 
-## État (2026-12-16)
+## État (2026-12-17)
 
-- **1.1.0 publiée (2026-12-17)**, release `v1.1.0` (release `v1.0.0` retirée, étiquette gardée) : INPUT MONO BASS sur le côté de l'entrée seulement
+- **1.1.0 publiée (2026-12-17)**, commit `202a808`, étiquette `v1.1.0`, release `v1.1.0` déposée à la main par
+  l'utilisateur (l'API de GitHub rendait une erreur 500 à la création, même pour un brouillon), release `v1.0.0`
+  retirée, étiquette gardée ; aperçu social téléversé : INPUT MONO BASS sur le côté de l'entrée seulement
   et jusqu'à 20 kHz, INPUT WIDTH, cadres INPUT et WIDEN, boutons de même taille, ordre des paramètres, bouton
   SIDE, préréglage Club bass, préréglages de l'utilisateur, A | B, RANDOM, onglet SCOPE ; tests 148/148 (+ préréglages de
   l'utilisateur) stricts et `-ffast-math`, manuels FR/EN (6 pages : sections, schéma, formules, conseils « club » et
@@ -132,9 +134,9 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
   **release `v1.0.0`** (décisions de l'utilisateur du 2026-12-16 : public, manuels courts FR et EN).
   **Tout changement livré demande un nouveau numéro** ; seule la dernière release est gardée (règle des
   autres greffons).
-- Release publiée le 2026-12-16 (commit `43942e3`, étiquette annotée `v1.0.0`, fichiers dans `build/release/1.0.0/`,
-  notes `build/release/notes-1.0.0.md`) ; topics ; ligne sur la page de l'organisation (`7e1c3d7`) ; aperçu social
-  `../logos/apercu_social/damascus_widener.png` **à téléverser à la main** (Settings → Social preview).
+- Release 1.0.0 publiée le 2026-12-16 (commit `43942e3`, étiquette annotée `v1.0.0`, fichiers dans
+  `build/release/1.0.0/`, notes `build/release/notes-1.0.0.md`) ; topics ; ligne sur la page de l'organisation
+  (`7e1c3d7`, inchangée à la 1.1.0) ; aperçu social `../logos/apercu_social/damascus_widener.png` téléversé.
 - Non fait : écoute, essai dans un vrai hôte (souris, saisie, redimensionnement), préréglages à l'oreille,
   installateur sur un vrai Windows.
 
@@ -151,8 +153,14 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
   `Damascus-Widener-<V>-windows.zip` (VST3, CLAP), `Damascus-Widener-<V>-linux-x86_64.tar.gz` (VST3, CLAP, LV2),
   chacun avec `COPYING`, `THIRD_PARTY_LICENSES.txt` et les deux manuels ; manuels seuls), notes
   `build/release/notes-<V>.md`, étiquette `v<V>`, `/usr/bin/gh release create`, ancienne release retirée
-  (étiquette gardée).
+  (étiquette gardée). Si `gh release create` rend une erreur 500 (cas de la 1.1.0), donner la procédure à
+  l'utilisateur, qui dépose la release à la main sur la page `releases/new`.
+- Projets enregistrés avec la 1.0.0 : réglages mal relus (paramètres réordonnés et renommés à la 1.1.0, accepté :
+  aucun projet ne l'employait). LV2 : un seul binaire depuis la 1.1.0 (`lv2`, plus `lv2_sep`), interface qui demande
+  `instance-access` (accès direct du SCOPE).
+- Question ouverte : bouton MONO renommé MID ? (proposé par l'utilisateur ; MID = MONO ici, nom gardé, sans
+  réponse).
 - Pistes proposées, sans décision : WIDTH au-delà de 100 % (g ≥ 1 : creux complets sur un canal), nombre et
   étendue des passe-tout réglables, INPUT WIDTH au-delà de 100 % (garde la somme mono ; corrélation négative
-  possible), garde-fou de marge (OUTPUT compensé ou écrêteur doux), largeur réduite si la corrélation tombe,
+  possible), garde-fou de marge (OUTPUT compensé ou écrêteur doux), largeur réduite si la corrélation tombe
   (session du 2026-12-17).
