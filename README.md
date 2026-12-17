@@ -14,23 +14,34 @@ generator, applied to any track.
 **Download**: [latest release](https://github.com/tterraz-vibe-audio/damascus_widener/releases/latest)
 (Windows installer, Windows and Linux archives, manuals).
 
-> **Status**: version 1.0.0. Not yet tried systematically in the various hosts; factory presets not
+> **Status**: version 1.1.0. Not yet tried systematically in the various hosts; factory presets not
 > yet tuned by ear on music. Reports are welcome.
 
 ## Features
 
-- **Width** (0-100 %): side added from the mid, *g* = width / 100 / √2.
-- **Above** (100 Hz - 2 kHz): the widening starts above this frequency (24 dB/octave); the lows stay
-  as they come.
-- **Mono bass** (off, 20-500 Hz): a high-pass on the whole side, the input's included: the lows of
-  the stereo image made mono, the mid untouched.
+- **Input** (the input's own stereo; the mid and the added side untouched):
+  - **Width** (0-100 %, default 100): level of the side of the input; 0 makes the input mono.
+  - **Mono bass** (off, 20 Hz - 20 kHz): a high-pass on the side of the input: its stereo made mono
+    below this frequency. The added side vanishes in the mono sum, so an Above lower than Input mono
+    bass gives wide lows that lose nothing on club subwoofers fed with the mono sum.
+- **Widen** (the side added from the mid):
+  - **Width** (0-100 %): *g* = width / 100 / √2.
+  - **Above** (100 Hz - 2 kHz): the widening starts above this frequency (24 dB/octave); the lows
+    stay as they come.
 - **Mono-compatible by construction**: L' = m + side, R' = m − side, so L' + R' = L + R whatever the
-  settings. With Width 0 and Mono bass off, the output is the input, sample for sample.
+  settings. With Width 0, Input width 100 % and Input mono bass off, the output is the input, sample for sample.
 - **Response** display: for a mono input, the level of the left and right outputs and of the side
-  over the frequency, the mono sum at 0 dB, Above and Mono bass marked.
-- **Output**: gain, **Mono** button to hear the mono sum, peak meters, **correlation** meter.
-- **Interface**: factory presets, dark (Etched) and light (Polished) themes over a pattern of
-  Damascus steel, tooltips everywhere, keyboard entry of values, resizable window. No latency.
+  over the frequency, the mono sum at 0 dB, Above and Input mono bass marked.
+- **Scope** tab next to the response: the output as a vectorscope (mid up, side across), automatic
+  gain; the plugin copies its output for it only while it is shown (LV2: the host needs
+  instance-access).
+- **Output**: gain, **Mono** and **Side** buttons to hear the mono sum or the side alone, peak meters,
+  **correlation** meter.
+- **Factory presets**, among them *Club bass* (Input mono bass 150 Hz, Above 100 Hz, Width 50 %).
+- **Presets**: factory presets and your own (drop-down list: save, replace, delete; plain text files
+  shared by every project of the computer), **A / B** comparison saved with the project, **Random**.
+- **Interface**: dark (Etched) and light (Polished) themes over a pattern of Damascus steel, tooltips
+  everywhere, keyboard entry of values, resizable window. No latency.
 
 ![Polished theme, Wide, mono bass preset](doc/captures/polished.png)
 
@@ -71,11 +82,11 @@ cd .. && ./build.sh
 
 ## Tests
 
-`tests/test_dsp.cpp` (82 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
+`tests/test_dsp.cpp` (148 checks), built twice (strict, and with the plugin's `-O3 -ffast-math`):
 output identical to the bit to Thumpsten's Width for a mono input (3 sample rates, 5 widths,
-4 frequencies), identity at Width 0 and in bypass, mono sum kept while the settings move, lows kept
-in the centre, side level, Mono bass, meters and correlation, mono check, stability from 22 to
-192 kHz, gliding of Above. Also `tests/test_prefs.cpp`. Steinberg's VST3 validator passes 47/47 on
+4 frequencies, Input mono bass off and on), identity at Width 0 and in bypass, mono sum kept while the settings move, lows kept
+in the centre, side level, Input width and Input mono bass (the input's side scaled or cut, the added side untouched), meters and correlation, mono and side checks, stability from 22 to
+192 kHz, gliding of Above. Also `tests/test_prefs.cpp` and `tests/test_user_presets.cpp`. Steinberg's VST3 validator passes 47/47 on
 the Linux and Windows builds.
 
 ## Licence

@@ -5,7 +5,8 @@
  * Options (the parameters of the plugin; defaults: those of the plugin):
  *   -w PERCENT   Width, 0 .. 100 (default 50)
  *   -a HZ        Above, 100 .. 2000 (default 300)
- *   -b HZ        Mono bass, 20 (off) .. 500 (default 20)
+ *   -i PERCENT   Input width, 0 (mono) .. 100 (default 100)
+ *   -b HZ        Input mono bass, 20 (off) .. 20000 (default 20)
  *   -o DB        Output, -24 .. 12 (default 0)
  *   -m           Mono check: the mono sum on both channels
  * Output: 32-bit float WAV, stereo; prints the peaks and the correlation of the output (last 300 ms).
@@ -130,7 +131,7 @@ static bool writeWav(const char* const path, const std::vector<float>& x, const 
 
 static void usage()
 {
-    std::fprintf(stderr, "usage: render [-w PERCENT] [-a HZ] [-b HZ] [-o DB] [-m] in.wav out.wav\n");
+    std::fprintf(stderr, "usage: render [-i PERCENT] [-b HZ] [-w PERCENT] [-a HZ] [-o DB] [-m] in.wav out.wav\n");
 }
 
 int main(int argc, char** argv)
@@ -145,6 +146,8 @@ int main(int argc, char** argv)
             w.setParameter(kParamWidth, std::strtof(argv[++i], nullptr));
         else if (a == "-a" && value)
             w.setParameter(kParamAbove, std::strtof(argv[++i], nullptr));
+        else if (a == "-i" && value)
+            w.setParameter(kParamInputWidth, std::strtof(argv[++i], nullptr));
         else if (a == "-b" && value)
             w.setParameter(kParamMonoBass, std::strtof(argv[++i], nullptr));
         else if (a == "-o" && value)

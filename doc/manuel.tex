@@ -33,7 +33,7 @@
 
 \title{\textcolor{bronze}{\textsf{\textbf{DAMASCUS}}}~\textcolor{violet}{\textsf{WIDENER}}\\[4pt]
 \large Élargisseur stéréo --- manuel de l'utilisateur et description de l'algorithme}
-\author{Version 1.0.0}
+\author{Version 1.1.0}
 \date{}
 
 \begin{document}
@@ -54,8 +54,9 @@ passe-tout, ajoute le résultat au canal gauche et le retire du canal droit. Les
 alors, et l'oreille entend de la largeur ; mais leur somme, le son mono, est \textbf{exactement celle
 de l'entrée} : rien ne s'annule quand le mixage est écouté en mono, sur un téléphone ou en club.
 
-Le grave sous \ctl{ABOVE} reste tel qu'il arrive : le kick et la basse restent au centre ; avec
-\ctl{MONO BASS}, le grave de toute l'image stéréo devient mono lui aussi. L'algorithme est le
+Le grave sous \ctl{ABOVE} reste tel qu'il arrive : le kick et la basse restent au centre. Le stéréo
+propre de l'entrée se règle à part : \ctl{INPUT WIDTH} le réduit, jusqu'au mono, et \ctl{INPUT MONO
+BASS} rend mono son grave seulement. L'algorithme est le
 \emph{Width} du générateur de kicks Thumpsten, appliqué ici à n'importe quelle piste stéréo ou mono.
 
 Damascus Widener est un logiciel libre (GPL~3 ou ultérieure). Il existe en greffon VST3 et CLAP pour
@@ -64,7 +65,7 @@ Windows et Linux, et en greffon LV2 pour Linux. Il n'ajoute pas de latence.
 % ==============================================================================================
 \section{Installation}
 
-\paragraph{Windows (64 bits).} Lancer l'installateur \texttt{Damascus-Widener-1.0.0-setup.exe} ; ou
+\paragraph{Windows (64 bits).} Lancer l'installateur \texttt{Damascus-Widener-1.1.0-setup.exe} ; ou
 copier le dossier \texttt{damascus\_widener.vst3} dans
 \texttt{C:\textbackslash Program Files\textbackslash Common Files\textbackslash VST3\textbackslash}
 et, si le logiciel de musique lit le CLAP, \texttt{damascus\_widener.clap} dans
@@ -87,46 +88,82 @@ un effet stéréo (catégorie \emph{Spatial}).
   s'élargit.
 \item Appuyer sur \ctl{MONO} : on entend la somme mono, la même que sans le greffon. Appuyer de nouveau.
 \item Sur un mixage entier ou un son riche en grave, monter \ctl{ABOVE} pour garder le grave au centre,
-  et monter \ctl{MONO BASS} pour rendre mono le grave de l'entrée aussi.
+  et monter \ctl{INPUT MONO BASS} pour rendre mono le grave de l'entrée aussi.
 \end{enumerate}
 
 % ==============================================================================================
 \section{L'interface}
 
-La fenêtre (900\,$\times$\,440, redimensionnable) montre, de gauche à droite, les trois sections du
-signal : \ctl{1 WIDTH}, \ctl{2 RESPONSE}, \ctl{3 OUTPUT}. Chaque commande a une bulle d'aide.
+La fenêtre (900\,$\times$\,440, redimensionnable) montre les quatre sections du signal : à gauche
+\ctl{1 INPUT} au-dessus de \ctl{2 WIDEN}, puis \ctl{3 RESPONSE} et \ctl{4 OUTPUT}. Chaque commande a
+une bulle d'aide.
 
 \subsection{En-tête}
 \begin{itemize}
-\item \textbf{Préréglages} : le nom du préréglage d'usine en cours (suivi d'une étoile si un réglage a
-  changé depuis). Un clic dessus, les flèches ou la molette passent d'un préréglage à l'autre.
+\item \textbf{Préréglages} : le nom du préréglage en cours (suivi d'une étoile si un réglage a changé
+  depuis). Les flèches et la molette passent d'un préréglage à l'autre (ceux d'usine, puis les
+  vôtres). Un clic ouvre la liste : préréglages d'usine (FACTORY), les vôtres (USER), et
+  \emph{Save current settings...} pour enregistrer les réglages : taper le nom dans la boîte, Entrée
+  pour enregistrer, Échap pour renoncer (un nom déjà pris remplace ce préréglage). La croix d'un de vos
+  préréglages le supprime, au second clic. Vos préréglages valent pour tous les projets de
+  l'ordinateur (section~\ref{sec:fichiers}).
+\item \ctl{A | B} : deux jeux de réglages à comparer ; un clic sur A ou B passe de l'un à l'autre.
+  \ctl{A>B} (ou \ctl{B>A}) copie les réglages en cours dans l'autre jeu. Les deux sont enregistrés
+  avec le projet.
+\item \ctl{RANDOM} : tire au hasard INPUT WIDTH, INPUT MONO BASS, WIDTH et ABOVE, chacun sur la course
+  de son bouton ; OUTPUT, MONO, SIDE et le contournement ne changent pas. Le préréglage s'appelle
+  alors \emph{Random} ; A | B pour comparer.
 \item \ctl{ETCHED | POLISHED} : thème sombre ou clair. Le choix vaut pour tous les projets de
   l'ordinateur (section~\ref{sec:fichiers}).
 \item \ctl{ACTIVE / BYPASSED} : contournement ; l'entrée passe alors inchangée (fondu de 10\,ms).
 \end{itemize}
 
-\subsection{1 WIDTH}
+\subsection{1 INPUT}
+Le côté de l'entrée (ce qui diffère entre sa gauche et sa droite). Le milieu n'est jamais touché, ni le
+côté ajouté par WIDEN.
+\begin{itemize}
+\item \ctl{WIDTH} (INPUT WIDTH, 0 à 100\,\%, 100 par défaut) : le niveau du côté de l'entrée ; à 100\,\%
+  il est inchangé, à 0 (« mono ») l'entrée devient mono et seul le stéréo de WIDEN reste.
+\item \ctl{MONO BASS} (INPUT MONO BASS, coupé, 20\,Hz à 20\,kHz) : un passe-haut (12\dB{} par octave)
+  sur le côté de l'entrée : sous cette fréquence, l'entrée devient mono. Le côté ajouté par WIDEN
+  disparaît dans la somme mono : un ABOVE plus bas qu'INPUT MONO BASS donne un grave large, sans
+  rien perdre sur un système mono. Même à 20\,kHz, il reste un peu du côté au-dessus de 20\,kHz :
+  pour un mono exact, INPUT WIDTH à 0.
+\end{itemize}
+
+\subsection{2 WIDEN}
 \begin{itemize}
 \item \ctl{WIDTH} (0 à 100\,\%, 0 = coupé) : le niveau du côté ajouté à partir du milieu. À 100\,\%,
   le côté ajouté est le milieu à $-3$\dB{} ($1/\sqrt2$).
 \item \ctl{ABOVE} (100 à 2000\,Hz) : WIDTH élargit le son au-dessus de cette fréquence ; en dessous, le
   côté ajouté baisse de 24\dB{} par octave et le grave reste tel qu'il arrive.
-\item \ctl{MONO BASS} (coupé, 20 à 500\,Hz) : un passe-haut (12\dB{} par octave) sur tout le côté,
-  celui de l'entrée compris : sous cette fréquence, le son devient mono. Le milieu n'est pas touché.
 \end{itemize}
 
-\subsection{2 RESPONSE}
-Pour une entrée mono, le niveau de la sortie gauche (\textcolor{bronze}{bronze}) et de la sortie
+\subsection{3 RESPONSE | SCOPE}
+Deux vues au choix, par les onglets en haut à droite de la section (le choix est enregistré avec le
+projet).
+
+\paragraph{RESPONSE.} Pour une entrée mono, le niveau de la sortie gauche (\textcolor{bronze}{bronze}) et de la sortie
 droite (\textcolor{violet}{violet}) selon la fréquence, et le niveau du côté (en aplat). Au-dessus
 d'ABOVE, les deux courbes alternent : à chaque fréquence le son penche un peu d'un côté ou de l'autre,
 ce qui l'élargit ; leur somme, la somme mono (trait gris), reste à 0\dB{} partout. Des pointillés
-marquent ABOVE et MONO BASS.
+marquent ABOVE et INPUT MONO BASS. INPUT est sans effet sur une entrée mono : les courbes n'en
+dépendent pas.
 
-\subsection{3 OUTPUT}
+\paragraph{SCOPE.} La sortie elle-même, en vectorscope : chaque échantillon des 40 dernières
+millisecondes est un point, le milieu $(L+R)$ vers le haut, le côté $(L-R)$ en travers ; L et R seuls
+sont sur les diagonales. Un son mono donne un trait vertical, un son large un nuage, des canaux
+opposés (perdus en mono) un trait horizontal. Le gain est automatique (affiché sous la vue, jusqu'à
+$+24$\dB). Damascus ne copie sa sortie pour cette vue que lorsqu'elle est affichée.
+
+\subsection{4 OUTPUT}
 \begin{itemize}
 \item \ctl{OUTPUT} ($-24$ à $+12$\dB) : gain de sortie.
 \item \ctl{MONO} : écoute de la somme mono $(L+R)/2$ sur les deux canaux, pour vérifier le son en mono.
   C'est une aide à l'écoute : la couper avant un rendu.
+\item \ctl{SIDE} : écoute du côté $(L-R)/2$ sur les deux canaux : ce qui diffère entre gauche et droite,
+  et qui disparaît en mono ; on entend ce qu'ajoute WIDEN et ce que retire INPUT. MONO et SIDE
+  s'excluent (SIDE l'emporte s'ils sont mis tous deux par l'automation). Aide à l'écoute aussi.
 \item Vu-mètres \ctl{IN}, \ctl{L}, \ctl{R} : crêtes de l'entrée et de chaque sortie, en dBFS.
 \item \ctl{CORRELATION} : la corrélation des deux sorties sur les 300 dernières ms, de $-1$ à $+1$.
   $+1$ : mono ; vers 0 : canaux sans rapport, très large ; sous 0 (en rouge) : canaux opposés, qui
@@ -149,7 +186,7 @@ Double-clic ou Ctrl+clic : retour à la valeur par défaut. Clic droit : saisir 
 \begin{center}
 \begin{tabularx}{\textwidth}{l c c c L}
 \toprule
-Préréglage & WIDTH & ABOVE & MONO BASS & Pour \\
+Préréglage & WIDTH & ABOVE & INPUT MONO BASS & Pour \\
 \midrule
 Default & 50\,\% & 300\,Hz & coupé & un départ pour la plupart des sons \\
 Subtle & 25\,\% & 500\,Hz & coupé & un peu d'air, sur un bus ou une voix \\
@@ -157,10 +194,12 @@ Wide & 100\,\% & 200\,Hz & coupé & leads, nappes, plucks \\
 Highs only & 100\,\% & 1,5\,kHz & coupé & largeur dans les aigus, le corps du son au centre \\
 Wide, mono bass & 100\,\% & 300\,Hz & 120\,Hz & un mixage ou un synthé riche en grave \\
 Mono bass only & 0\,\% & 300\,Hz & 150\,Hz & sans largeur : le grave rendu mono seulement \\
+Club bass & 50\,\% & 100\,Hz & 150\,Hz & un grave large qui tient sur les subwoofers d'un club \\
 \bottomrule
 \end{tabularx}
 \end{center}
-Les préréglages d'usine sont un point de départ ; ils ne sont pas encore réglés à l'oreille.
+Tous gardent INPUT WIDTH à 100\,\%. Les préréglages d'usine sont un point de départ ; ils ne sont pas
+encore réglés à l'oreille.
 
 % ==============================================================================================
 \section{L'algorithme}\label{sec:algo}
@@ -173,41 +212,44 @@ Les préréglages d'usine sont un point de départ ; ils ne sont pas encore rég
 \node[box, right=of ms] (hp) {passe-haut ABOVE};
 \node[box, right=of hp] (ap) {12 passe-tout};
 \node[box, below=of ap] (g) {$\times\, g$};
-\node[box, below=of ms] (add) {$s + g\,a$};
-\node[box, below=of add] (mb) {MONO BASS};
-\node[box, below=of mb] (out) {$L' = m + \text{côté}$, $R' = m - \text{côté}$};
+\node[box, below=of ms] (mb) {$\times\,e$, INPUT MONO BASS};
+\node[box, below=of mb] (add) {$B(e\,s) + g\,a$};
+\node[box, below=of add] (out) {$L' = m + \text{côté}$, $R' = m - \text{côté}$};
 \draw[->] (in) -- (ms);
 \draw[->] (ms) -- node[above]{$m$} (hp);
 \draw[->] (hp) -- (ap);
 \draw[->] (ap) -- node[right]{$a$} (g);
-\draw[->] (g) -- (add);
-\draw[->] (ms) -- node[left]{$s$} (add);
-\draw[->] (add) -- (mb);
-\draw[->] (mb) -- node[right]{côté} (out);
+\draw[->] (g) |- (add);
+\draw[->] (ms) -- node[left]{$s$} (mb);
+\draw[->] (mb) -- (add);
+\draw[->] (add) -- node[right]{côté} (out);
 \end{tikzpicture}
 \end{center}
 
 Avec $m = (L+R)/2$ et $s = (L-R)/2$, le greffon calcule
 \[
-a = A\big(H(m)\big), \qquad \text{côté} = B\big(s + g\,a\big), \qquad
-L' = m + \text{côté}, \quad R' = m - \text{côté}, \qquad g = \frac{\text{WIDTH}}{100\sqrt2},
+a = A\big(H(m)\big), \qquad \text{côté} = B(e\,s) + g\,a, \qquad
+g = \frac{\text{WIDTH}}{100\sqrt2}, \qquad e = \frac{\text{INPUT WIDTH}}{100},
+\]
+\[
+L' = m + \text{côté}, \qquad R' = m - \text{côté},
 \]
 où $H$ est le passe-haut à ABOVE (deux cellules de Butterworth du second ordre, 24\dB{} par octave),
 $A$ une chaîne de 12 passe-tout du second ordre ($Q = 2$, à $200 \cdot 2^{(k+1/2)/2}$\,Hz, de 238\,Hz à
-10,8\,kHz : deux tours de phase par octave) et $B$ le passe-haut de MONO BASS (Butterworth du second
-ordre, rien quand il est coupé). D'où $L' + R' = 2m = L + R$ : \textbf{la somme mono est celle de
+10,8\,kHz : deux tours de phase par octave) et $B$ le passe-haut d'INPUT MONO BASS (Butterworth du
+second ordre, rien quand il est coupé ; au plus à 0,45 fois la fréquence d'échantillonnage). D'où $L' + R' = 2m = L + R$ : \textbf{la somme mono est celle de
 l'entrée}, quels que soient les réglages.
 
 Pour une entrée mono ($L = R = x$), $L' = (1 + c)\,x$ et $R' = (1 - c)\,x$ à chaque fréquence, avec
-$c = g\,H^2 A B$. Comme $|A| = 1$, le niveau de chaque canal reste entre $1 - g\,|H^2 B|$ et
-$1 + g\,|H^2 B|$ : à WIDTH 100\,\%, de $-10{,}7$ à $+4{,}7$\dB{} au-dessus d'ABOVE ; à 50\,\%, de
+$c = g\,H^2 A$ (INPUT MONO BASS n'y joue pas). Comme $|A| = 1$, le niveau de chaque canal reste
+entre $1 - g\,|H|^2$ et $1 + g\,|H|^2$ : à WIDTH 100\,\%, de $-10{,}7$ à $+4{,}7$\dB{} au-dessus d'ABOVE ; à 50\,\%, de
 $-3{,}8$ à $+2{,}6$\dB. La phase de $A$ tourne vite avec la fréquence : les canaux alternent environ
 tous les quarts d'octave, ce que l'oreille entend comme de la largeur, sans retard et sans filtre en
 peigne dans la somme mono.
 
-Les changements sont doux : WIDTH et OUTPUT glissent en 20\,ms, ABOVE et MONO BASS glissent en
-fréquence (20\,ms), MONO et le contournement se font en fondu de 10\,ms. Avec WIDTH à 0 et MONO BASS
-coupé, la sortie est l'entrée, échantillon pour échantillon.
+Les changements sont doux : WIDTH et OUTPUT glissent en 20\,ms, ABOVE et INPUT MONO BASS glissent
+en fréquence (20\,ms), MONO et le contournement se font en fondu de 10\,ms. Avec WIDTH à 0, INPUT WIDTH
+à 100\,\% et INPUT MONO BASS coupé, la sortie est l'entrée, échantillon pour échantillon.
 
 % ==============================================================================================
 \section{Conseils}
@@ -215,7 +257,15 @@ coupé, la sortie est l'entrée, échantillon pour échantillon.
 \item L'élargissement ajoute du niveau sur un canal à certaines fréquences (jusqu'à $+4{,}7$\dB{} à
   100\,\%) : un son qui montait à 0\dBFS{} peut le dépasser d'un côté. Baisser \ctl{OUTPUT} si besoin.
 \item Sur un son déjà large, Damascus garde son côté et ajoute le sien : la corrélation peut passer
-  sous 0 à cause de l'entrée. MONO BASS aide alors pour le grave.
+  sous 0 à cause de l'entrée. INPUT MONO BASS aide alors pour le grave, INPUT WIDTH pour tout le
+  spectre.
+\item Sur un son au stéréo douteux (chorus en opposition de phase, prise à deux micros) : INPUT WIDTH à
+  0 et WIDEN seul ; tout le stéréo de la sortie disparaît alors sans perte dans la somme mono. Pas sur un
+  mixage entier : les éléments placés à gauche ou à droite reviendraient au centre.
+\item Pour un grave large qui tient en club (subwoofers alimentés par la somme mono) : INPUT MONO BASS
+  vers 100 à 150\,Hz retire le grave stéréo de l'entrée, qui disparaîtrait sur les subwoofers, et un
+  ABOVE plus bas rend de la largeur par le côté ajouté, qui ne leur retire rien. Le côté ajouté
+  demande de la marge (jusqu'à $+4{,}7$\dB{} sur un canal à 100\,\%). Préréglage \emph{Club bass}.
 \item Le placer après les distorsions et avant la réverbération : la réverbération prolonge la largeur.
 \item Un ABOVE haut (1 à 2\,kHz) garde l'attaque d'un son au centre et n'élargit que son air.
 \end{itemize}
@@ -223,9 +273,12 @@ coupé, la sortie est l'entrée, échantillon pour échantillon.
 % ==============================================================================================
 \section{Fichiers, projets et compatibilité}\label{sec:fichiers}
 \begin{itemize}
-\item Les réglages sont enregistrés avec le projet par l'hôte (paramètres \texttt{width},
-  \texttt{above}, \texttt{mono\_bass}, \texttt{output}, \texttt{mono\_check} et le contournement) ;
-  tous sont automatisables.
+\item {\raggedright Les réglages sont enregistrés avec le projet par l'hôte (paramètres \texttt{input\_width},
+  \texttt{input\_mono\_bass}, \texttt{width}, \texttt{above}, \texttt{output}, \texttt{mono\_check},
+  \texttt{side\_check} et le contournement), tous automatisables, ainsi que le jeu A | B inactif et la vue de la section 3.\par}
+\item Vos préréglages : un fichier texte \texttt{<nom>.preset} par préréglage, dans le dossier
+  \texttt{presets} à côté du fichier des préférences ci-dessous ; on peut les copier d'un ordinateur à
+  l'autre.
 \item Préférence de l'ordinateur (thème), dans le fichier
   \begin{itemize}
   \item sous Windows : \texttt{\%APPDATA\%\textbackslash Damascus\textbackslash damascus.conf} ;
@@ -238,8 +291,10 @@ coupé, la sortie est l'entrée, échantillon pour échantillon.
 % ==============================================================================================
 \section{Limites connues}
 \begin{itemize}
-\item Les préréglages d'usine ne sont pas encore réglés à l'oreille ; pas encore de préréglages de
-  l'utilisateur (enregistrer les réglages avec les préréglages de l'hôte).
+\item Les préréglages d'usine ne sont pas encore réglés à l'oreille. Vos préréglages ne sont pas vus
+  par l'hôte (seulement dans la liste de Damascus).
+\item SCOPE lit la sortie dans le greffon lui-même : en LV2, l'interface demande à l'hôte l'extension
+  \emph{instance-access} (Ardour, Carla, REAPER l'ont).
 \item Le motif du fond de la fenêtre est calculé à l'ouverture et au changement de thème : une courte
   pause (0,2 à 0,4\,s).
 \end{itemize}

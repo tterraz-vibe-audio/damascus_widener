@@ -5,13 +5,22 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Everything is drawn in a logical 900 x 440 space, scaled to the window size (resizable, aspect
- * ratio kept).  Header: name, factory presets (box: click or wheel for the next one, arrows on both
- * sides), theme ETCHED | POLISHED (a preference of the user, DamascusPrefs.hpp), Bypass.  Below, left to right:
- *   1 WIDTH: Width (big knob), Above, Mono bass;
- *   2 RESPONSE: for a mono input, the level of the left and right outputs and of the side against
+ * ratio kept).  Header: name, presets (arrows: previous, next; the box opens a drop-down list, the
+ * wheel over it steps: factory presets then the presets saved by the user, DamascusUserPresets.hpp:
+ * "Save current settings...", name typed in the box; delete with the cross of a saved preset, clicked
+ * twice), A | B (two sets of settings to compare, the inactive one saved with the project: DPF state
+ * "ab") and its copy, theme ETCHED | POLISHED (a preference of the user, DamascusPrefs.hpp), RANDOM
+ * (Input width, Input mono bass, Width and Above drawn over the travel of their knobs), Bypass.
+ * The preset list, A / B and RANDOM are those of Tinplate.  Below, left to right:
+ *   1 INPUT: the side of the input, Width (0 = mono) and Mono bass (high-pass, 20 Hz .. 20 kHz);
+ *   2 WIDEN, below it: Width and Above (every knob of the same size), the side added from the mid;
+ *   3 RESPONSE | SCOPE (tabs at the top right of the section; the view is saved with the project, DPF
+ *     state "view").  RESPONSE: for a mono input, the level of the left and right outputs and of the side against
  *     frequency (computed from the filters of WidenCore.hpp at the rate of the host), the mono sum
- *     (always 0 dB), Above and Mono bass marked;
- *   3 OUTPUT: Output, MONO (listen to the mono sum), peak meters IN, L, R, correlation of the output.
+ *     (always 0 dB), Above and Input mono bass marked (INPUT does nothing to a mono input).  SCOPE: the
+ *     output as a vectorscope (mid up, side across, L and R on the diagonals), its last 40 ms 30 times a
+ *     second, with an automatic gain (ScopeBuffer.hpp, read by the direct access of DPF);
+ *   4 OUTPUT: Output, MONO and SIDE (listen to the mono sum or to the side; one at a time), peak meters IN, L, R, correlation of the output.
  * Knobs (as Tinplate): drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click =
  * default, right-click = type a value (Enter / Escape).  Every control has a tooltip.  The styles of
  * the knobs, buttons, panels and tooltips are those of Tinplate.
@@ -21,17 +30,22 @@
  */
 
 #include "DistrhoUI.hpp"
+#include "DistrhoPlugin.hpp"   // direct access: the plugin is a ScopeSource
 #include "DamascusParams.hpp"
 #include "DamascusPattern.hpp"
+#include "DamascusUserPresets.hpp"
+#include "ScopeBuffer.hpp"
 #include "DamascusPrefs.hpp"
 #include "WidenCore.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstring>
 #include <locale>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -129,46 +143,70 @@ struct Rect {
     }
 };
 
-static const Rect kSecWidth = { 16, 70, 250, 354 };
+static const Rect kSecInput = { 16, 70, 250, 171 };
+static const Rect kSecWiden = { 16, 253, 250, 171 };
 static const Rect kSecPlot  = { 278, 70, 416, 354 };
 static const Rect kSecOut   = { 706, 70, 178, 354 };
 static const Rect kPlot     = { 314, 112, 364, 256 };   // the response
-static const Rect kPrev     = { 300, 16, 24, 26 };
-static const Rect kPreset   = { 328, 16, 190, 26 };
-static const Rect kNext     = { 522, 16, 24, 26 };
-static const Rect kTheme    = { 592, 17, 140, 24 };
+static const Rect kPrev     = { 282, 16, 22, 26 };
+static const Rect kPreset   = { 308, 16, 168, 26 };   // drop-down box; the list opens below it
+static const Rect kNext     = { 480, 16, 22, 26 };
+static const Rect kAB       = { 510, 17, 48, 24 };    // A | B
+static const Rect kCopy     = { 562, 17, 34, 24 };    // copy the current set to the other
+static const Rect kTheme    = { 604, 17, 112, 24 };
+static const Rect kRandom   = { 722, 17, 54, 24 };    // the settings drawn at random
+static const Rect kViewTab  = { 544, 77, 138, 20 };   // RESPONSE | SCOPE, in section 3
 static const Rect kBypass   = { 782, 14, 98, 30 };
-static const Rect kMono     = { 800, 132, 68, 32 };
+static const Rect kMono     = { 800, 126, 68, 30 };
+static const Rect kSide     = { 800, 164, 68, 30 };
 static const Rect kCorr     = { 722, 396, 146, 10 };
 static const float kMeterX[3] = { 752.0f, 788.0f, 824.0f };
 static const float kMeterW = 12.0f, kMeterTop = 228.0f, kMeterBottom = 340.0f;
+static const float kMenuItemH = 22.0f;     // preset list: item
+static const float kMenuHeaderH = 20.0f;   // section title (FACTORY, USER)
+static const float kMenuDividerH = 9.0f;   // line before "Save current settings..."
+
+// rows of the preset list
+enum { kRowHeader = 0, kRowFactory, kRowUser, kRowNone, kRowDivider, kRowSave };
+
+struct MenuRow {
+    int kind;
+    int index;    // factory preset, saved preset (in fUserNames) or section (0 factory, 1 user)
+    float y, h;   // y from the top of the list content
+};
+
 static const float kPlotDbTop = 6.0f, kPlotDbBottom = -18.0f;   // dB scale of the response
 
 struct KnobDef {
     int param;
     float cx, cy, r;
     const char* label;
+    const char* title;   // of the tooltip
     const char* help;
 };
 
-enum { kKnobWidth = 0, kKnobAbove, kKnobBass, kKnobOutput, kNumKnobs };
+enum { kKnobInputWidth = 0, kKnobBass, kKnobWidth, kKnobAbove, kKnobOutput, kNumKnobs };
 
 static const KnobDef kKnobs[kNumKnobs] = {
-    { kParamWidth, 141.0f, 182.0f, 38.0f, "WIDTH",
+    { kParamInputWidth, 81.0f, 156.0f, 22.0f, "WIDTH", "INPUT WIDTH",
+      "Level of the side of the input (what differs between its left and right): 100 % untouched, "
+      "0 % the input made mono. The mono sum does not change." },
+    { kParamMonoBass, 201.0f, 156.0f, 22.0f, "MONO BASS", "INPUT MONO BASS",
+      "High-pass on the side of the input, 12 dB/octave: below this frequency the input is made mono, "
+      "the mid untouched. The side added by WIDEN is not filtered: it vanishes in the mono sum. "
+      "Minimum: off." },
+    { kParamWidth, 81.0f, 339.0f, 22.0f, "WIDTH", "WIDTH",
       "Side added from the mono sum: the mids and highs, their phase turned by allpass filters, go to "
       "the left and, inverted, to the right. The mono sum does not change. 0: off." },
-    { kParamAbove, 81.0f, 330.0f, 22.0f, "ABOVE",
+    { kParamAbove, 201.0f, 339.0f, 22.0f, "ABOVE", "ABOVE",
       "WIDTH spreads the sound above this frequency (24 dB/octave); below it, the added side is "
       "nothing and the lows stay as they come." },
-    { kParamMonoBass, 201.0f, 330.0f, 22.0f, "MONO BASS",
-      "High-pass on the whole side (the input's too), 12 dB/octave: the lows in mono, the mid "
-      "untouched. Minimum: off." },
-    { kParamOutput, 748.0f, 148.0f, 22.0f, "OUTPUT",
+    { kParamOutput, 748.0f, 148.0f, 22.0f, "OUTPUT", "OUTPUT",
       "Output gain." },
 };
 
-enum Zone { kZoneIn = 0, kZoneL, kZoneR, kZoneCorr, kZonePlot, kZoneMono, kZonePreset, kZonePrev, kZoneNext,
-            kZoneTheme, kZoneBypass, kNumZones };
+enum Zone { kZoneIn = 0, kZoneL, kZoneR, kZoneCorr, kZonePlot, kZoneMono, kZoneSide, kZonePreset, kZonePrev, kZoneNext,
+            kZoneTheme, kZoneBypass, kZoneAB, kZoneCopy, kZoneRandom, kZoneView, kNumZones };
 
 struct ZoneDef {
     Rect r;
@@ -188,16 +226,41 @@ static const ZoneDef kZones[kNumZones] = {
       "(cancels in mono). WIDTH lowers it without cancelling: the mono sum stays the input's." },
     { kPlot, "RESPONSE",
       "For a mono input: level of the left (bronze) and right (violet) outputs, and of the side (shaded), "
-      "against frequency. Their sum, the mono sum, stays at 0 dB everywhere. Dashed: ABOVE and MONO BASS." },
+      "against frequency. Their sum, the mono sum, stays at 0 dB everywhere. Dashed: ABOVE and INPUT MONO "
+      "BASS (INPUT has no effect on a mono input)." },
     { kMono, "MONO",
       "Listen to the mono sum (L + R) / 2 on both channels, to check the sound in mono." },
+    { kSide, "SIDE",
+      "Listen to the side (L - R) / 2 on both channels: what differs between left and right, all of it "
+      "lost in mono. Shows what WIDEN adds and what INPUT removes." },
     { kPreset, "PRESET",
-      "Factory presets: click or mouse wheel for the next one. A star: settings changed since." },
-    { kPrev, "PREVIOUS PRESET", "The previous factory preset." },
-    { kNext, "NEXT PRESET", "The next factory preset." },
+      "Click: the list of the factory presets and of yours (Save current settings..., delete with the "
+      "cross). Mouse wheel: the next one. A star: settings changed since." },
+    { kPrev, "PREVIOUS PRESET", "The previous preset (factory, then yours)." },
+    { kNext, "NEXT PRESET", "The next preset (factory, then yours)." },
     { kTheme, "THEME", "Colours of the window, for every project (saved as a preference)." },
     { kBypass, "BYPASS", "The input passes unchanged (crossfaded in 10 ms)." },
+    { kAB, "A / B",
+      "Two sets of settings to compare: click A or B to switch. Both are saved with the project." },
+    { kCopy, "COPY", "Copies the current settings into the other set (A > B or B > A)." },
+    { kRandom, "RANDOM",
+      "Draws Input width, Input mono bass, Width and Above at random, each over the travel of its knob. "
+      "Output, Mono, Side and Bypass are kept. Shown as the preset \"Random\"; A / B to compare." },
+    { kViewTab, "VIEW",
+      "RESPONSE: what WIDEN does to a mono input, against frequency. SCOPE: the output itself, as a "
+      "vectorscope. Saved with the project." },
 };
+
+// SCOPE: the tooltip of the plot when it shows the scope
+static const char kScopeHelp[] =
+    "The output over its last 40 ms: each sample is a dot, the mid (L + R) up, the side (L - R) across. "
+    "Mono: a vertical line; L or R alone: a diagonal; opposite channels (lost in mono): a horizontal line. "
+    "Wide sound: a cloud. The gain is automatic (shown below); nothing moves when the host sends no audio.";
+static const uint32_t kScopeMax = 4096;   // frames shown at most (40 ms up to 102 kHz)
+static const char* const kViewNames[2] = { "RESPONSE", "SCOPE" };
+
+// A / B state: values of the inactive set (all the preset parameters of 1.1.0)
+static const int kAbMinValues = kPresetParamCount;
 
 static const int kHoverZoneBase = 100;
 
@@ -211,6 +274,8 @@ public:
     {
         for (int i = 0; i < kParamCount; ++i)
             fValues[i] = kDamascusRanges[i].def;
+        for (int i = 0; i < kPresetParamCount; ++i)
+            fPresetValues[i] = kDamascusPresets[0].values[i];
         loadSharedResources();
         fFont = findFont(NANOVG_DEJAVU_SANS_TTF);
 #ifdef DAMASCUS_UI_DEMO_THEME
@@ -229,11 +294,46 @@ public:
         fValues[kParamMeterR] = -8.9f;
         fValues[kParamCorrelation] = 0.46f;
 #endif
+#ifdef DAMASCUS_UI_DEMO_SCOPE
+        // screenshots only: the SCOPE view with 40 ms of pink-ish noise widened by the default settings
+        {
+            fView = 1;
+            damascus::Widener w;
+            std::mt19937 g(7);
+            std::normal_distribution<float> nd(0.0f, 0.12f);
+            const uint32_t n = 1920;
+            float in[n], l[n], r[n], lp = 0.0f;
+            for (uint32_t i = 0; i < n; ++i)
+                in[i] = lp = 0.8f * lp + nd(g);
+            damascus::Meters m;
+            for (int k = 0; k < 4; ++k)   // the filters filled first
+                w.process(in, in, l, r, n, m);
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                fScopeL[i] = l[i];
+                fScopeR[i] = r[i];
+            }
+            fScopeCount = n;
+            fScopeGain = 1.2f;
+        }
+#endif
+#ifdef DAMASCUS_UI_DEMO_MENU
+        // screenshots only (-DDAMASCUS_UI_DEMO_MENU=<row under the mouse>): the preset list open
+        buildRows();
+        fMenuOpen = true;
+        fMenuHover = DAMASCUS_UI_DEMO_MENU;
+#endif
 #ifdef DAMASCUS_UI_DEMO_PRESET
         fPreset = DAMASCUS_UI_DEMO_PRESET;   // screenshots: shown only (the DSP keeps its values)
+        fPresetName = kDamascusPresets[fPreset].name;
         for (int i = 0; i < kPresetParamCount; ++i)
-            fValues[i] = kDamascusPresets[fPreset].values[i];
+            fValues[i] = fPresetValues[i] = kDamascusPresets[fPreset].values[i];
 #endif
+    }
+
+    ~DamascusUI() override
+    {
+        activateScope(false);   // window closed: the plugin stops copying its output
     }
 
 protected:
@@ -258,6 +358,19 @@ protected:
             fMetersChanged = true;
     }
 
+    // saved A / B set: "slot=<0|1>;other=<values of the inactive set>"
+    void stateChanged(const char* const key, const char* const value) override
+    {
+        if (std::strcmp(key, kStateKeys[kStateAB]) == 0)
+            readABState(value);
+        else if (std::strcmp(key, kStateKeys[kStateView]) == 0)
+        {
+            fView = std::strcmp(value, "scope") == 0 ? 1 : 0;
+            activateScope(fView == 1);
+            repaint();
+        }
+    }
+
     void programLoaded(const uint32_t index) override
     {
 #ifdef DAMASCUS_UI_DEMO_PRESET
@@ -266,13 +379,19 @@ protected:
         if (index >= static_cast<uint32_t>(kDamascusPresetCount))
             return;
         fPreset = static_cast<int>(index);
+        fPresetUser = false;
+        fPresetName = kDamascusPresets[index].name;
         for (int i = 0; i < kPresetParamCount; ++i)
-            fValues[i] = kDamascusPresets[index].values[i];
+            fValues[i] = fPresetValues[i] = kDamascusPresets[index].values[i];
         repaint();
     }
 
     void uiIdle() override
     {
+#ifndef DAMASCUS_UI_DEMO_SCOPE
+        if (fView == 1)
+            readScope();
+#endif
         // meters: at most 40 repaints per second
         const auto now = std::chrono::steady_clock::now();
         if (!fMetersChanged || now - fLastPaint < std::chrono::milliseconds(24))
@@ -292,12 +411,16 @@ protected:
         scale(s, s);
         drawBackground();
         drawHeader();
-        drawWidthSection();
+        drawStereoSections();
         drawPlot();
         drawOutputSection();
         for (int i = 0; i < kNumKnobs; ++i)
             drawKnob(i);
-        if (fHover >= 0 && fDrag < 0 && fEdit < 0)
+        if (fMenuOpen)
+            drawPresetMenu();
+        else if (fNaming)
+            drawNamingHint();
+        else if (fHover >= 0 && fDrag < 0 && fEdit < 0)
             drawTooltip(fHover);
         restore();
     }
@@ -323,7 +446,15 @@ protected:
         }
         if (fEdit >= 0)
             commitEdit(true);
+        if (fNaming)
+            cancelNaming();   // a click elsewhere cancels the name being typed
 
+        // open list: a click chooses an item; outside the list it closes it (and goes no further)
+        if (fMenuOpen)
+        {
+            menuClick(x, y, ev.button == kMouseButtonLeft);
+            return true;
+        }
         const int k = knobAt(x, y);
         if (ev.button == kMouseButtonRight)
         {
@@ -364,6 +495,22 @@ protected:
         const float s = scaleFactor();
         const float x = static_cast<float>(ev.pos.getX()) / s;
         const float y = static_cast<float>(ev.pos.getY()) / s;
+        if (fMenuOpen)
+        {
+            int row = rowAt(x, y);
+            if (row >= 0 && fRows[row].kind != kRowFactory && fRows[row].kind != kRowUser && fRows[row].kind != kRowSave)
+                row = -1;
+            const bool onCross = row >= 0 && fRows[row].kind == kRowUser && crossRect(rowRect(row)).contains(x, y);
+            if (row != fMenuHover || onCross != fMenuOnCross)
+            {
+                if (row != fMenuHover)
+                    fDeleteArmed = -1;
+                fMenuHover = row;
+                fMenuOnCross = onCross;
+                repaint();
+            }
+            return true;
+        }
         if (fDrag >= 0)
         {
             const int p = kKnobs[fDrag].param;
@@ -394,7 +541,19 @@ protected:
         const float s = scaleFactor();
         const float x = static_cast<float>(ev.pos.getX()) / s, y = static_cast<float>(ev.pos.getY()) / s;
         const float d = static_cast<float>(ev.delta.getY());
-        if (kPreset.contains(x, y))
+        if (fMenuOpen)
+        {
+            // long list: scrolls
+            const float most = fMenuContentH - menuVisibleH();
+            if (most > 0.0f && d != 0.0f)
+            {
+                fMenuScroll = std::fmin(std::fmax(fMenuScroll - d * kMenuItemH, 0.0f), most);
+                fMenuHover = fDeleteArmed = -1;
+                repaint();
+            }
+            return true;
+        }
+        if (kPreset.contains(x, y) && !fNaming)
         {
             if (d != 0.0f)
                 stepPreset(d > 0.0f ? -1 : 1);
@@ -411,6 +570,27 @@ protected:
 
     bool onKeyboard(const KeyboardEvent& ev) override
     {
+        if (fMenuOpen && ev.press && ev.key == kKeyEscape)
+        {
+            closeMenu();
+            return true;
+        }
+        if (fNaming)
+        {
+            if (!ev.press)
+                return true;
+            if (ev.key == kKeyEnter)
+                commitNaming();
+            else if (ev.key == kKeyEscape)
+                cancelNaming();
+            else if ((ev.key == kKeyBackspace || ev.key == kKeyDelete) && !fNameText.empty())
+            {
+                fNameText.pop_back();
+                fNameError = false;
+                repaint();
+            }
+            return true;
+        }
         if (fEdit < 0 || !ev.press)
             return fEdit >= 0;
         if (ev.key == kKeyEnter)
@@ -432,6 +612,19 @@ protected:
 
     bool onCharacterInput(const CharacterInputEvent& ev) override
     {
+        if (fNaming)
+        {
+            // characters allowed in a preset name (DamascusUserPresets::validName)
+            const uint32_t c = ev.character;
+            if (c >= 32 && c <= 126 && std::strchr("<>:\"/\\|?*", static_cast<int>(c)) == nullptr
+                && fNameText.size() < DamascusUserPresets::kMaxNameLength)
+            {
+                fNameText.push_back(static_cast<char>(c));
+                fNameError = false;
+                repaint();
+            }
+            return true;
+        }
         if (fEdit < 0)
             return false;
         char c = static_cast<char>(ev.character);
@@ -502,10 +695,28 @@ private:
         setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f);
     }
 
+    // MONO and SIDE: one at a time
+    void toggleCheck(const int p, const int other)
+    {
+        if (fValues[p] <= 0.5f && fValues[other] > 0.5f)
+            setOnce(other, 0.0f);
+        toggle(p);
+    }
+
     bool clickButton(const float x, const float y)
     {
-        if (kPreset.contains(x, y) || kNext.contains(x, y))
+        if (kPreset.contains(x, y))
+            openMenu();
+        else if (kNext.contains(x, y))
             stepPreset(1);
+        else if (kAB.contains(x, y))
+            switchSlot(x < kAB.x + kAB.w * 0.5f ? 0 : 1);
+        else if (kCopy.contains(x, y))
+            copySlot();
+        else if (kRandom.contains(x, y))
+            randomize();
+        else if (kViewTab.contains(x, y))
+            setView(x < kViewTab.x + kViewTab.w * 0.5f ? 0 : 1);
         else if (kPrev.contains(x, y))
             stepPreset(-1);
         else if (kTheme.contains(x, y))
@@ -513,7 +724,9 @@ private:
         else if (kBypass.contains(x, y))
             toggle(kParamBypass);
         else if (kMono.contains(x, y))
-            toggle(kParamMonoCheck);
+            toggleCheck(kParamMonoCheck, kParamSideCheck);
+        else if (kSide.contains(x, y))
+            toggleCheck(kParamSideCheck, kParamMonoCheck);
         else
             return false;
         return true;
@@ -529,18 +742,346 @@ private:
         repaint();
     }
 
+    // ---- A / B: the active set is the live parameters, the other one is kept here (Tinplate's)
+
+    void storeSlot(const int slot)
+    {
+        Slot& s = fSlots[slot];
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            s.values[i] = fValues[i];
+            s.presetValues[i] = fPresetValues[i];
+        }
+        s.preset = fPreset;
+        s.user = fPresetUser;
+        s.name = fPresetName;
+        s.set = true;
+    }
+
+    void switchSlot(const int slot)
+    {
+        if (slot == fSlot)
+            return;
+        storeSlot(fSlot);
+        fSlot = slot;
+        if (!fSlots[slot].set)
+            storeSlot(slot);   // first visit: starts as a copy of the other set
+        const Slot s = fSlots[slot];
+        loadValues(s.values);
+        for (int i = 0; i < kPresetParamCount; ++i)
+            fPresetValues[i] = s.presetValues[i];
+        fPreset = s.preset;
+        fPresetUser = s.user;
+        fPresetName = s.name;
+        writeABState();
+        repaint();
+    }
+
+    void copySlot()
+    {
+        storeSlot(1 - fSlot);
+        writeABState();
+        repaint();
+    }
+
+    void writeABState()
+    {
+        const Slot& other = fSlots[1 - fSlot];
+        std::string text = "slot=" + std::to_string(fSlot) + ";other=";
+        for (int i = 0; i < kPresetParamCount; ++i)
+            text += (i ? "," : "") + DamascusUserPresets::number(other.set ? other.values[i] : fValues[i]);
+        setState(kStateKeys[kStateAB], text.c_str());
+    }
+
+    void readABState(const char* const value)
+    {
+        const char* const slot = std::strstr(value, "slot=");
+        const char* const other = std::strstr(value, "other=");
+        if (slot == nullptr || other == nullptr || (slot[5] != '0' && slot[5] != '1'))
+            return;
+        std::istringstream in(other + 6);
+        in.imbue(std::locale::classic());
+        float values[kPresetParamCount];
+        int count = 0;
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            float v = 0.0f;
+            if (!(in >> v) || !std::isfinite(v))
+                break;
+            values[i] = clampValue(i, v);
+            count = i + 1;
+            char comma = ',';
+            if (!(in >> comma) || comma != ',')
+                break;
+        }
+        if (count < kAbMinValues)
+            return;
+        fSlot = slot[5] - '0';
+        Slot& s = fSlots[1 - fSlot];
+        for (int i = 0; i < kPresetParamCount; ++i)
+            s.values[i] = s.presetValues[i] = values[i];
+        s.preset = -1;
+        s.user = false;
+        s.name = fSlot == 0 ? "Set B" : "Set A";   // the preset of a saved set is not kept
+        s.set = true;
+        repaint();
+    }
+
+    // loads a set of values: one edit gesture per parameter, remembered to show the "*"
+    void loadValues(const float values[kPresetParamCount])
+    {
+        for (int i = 0; i < kPresetParamCount; ++i)
+        {
+            setOnce(i, values[i]);
+            fPresetValues[i] = values[i];
+        }
+        repaint();
+    }
+
+    // RANDOM: the settings that shape the stereo drawn uniformly over the travel of their knobs
+    // (logarithmic ones too); Output kept
+    void randomize()
+    {
+        static const int kDrawn[] = { kParamInputWidth, kParamMonoBass, kParamWidth, kParamAbove };
+        float values[kPresetParamCount];
+        for (int i = 0; i < kPresetParamCount; ++i)
+            values[i] = fValues[i];
+        std::uniform_real_distribution<float> draw(0.0f, 1.0f);
+        for (const int p : kDrawn)
+            values[p] = clampValue(p, fromNorm(p, draw(fRandom)));
+        loadValues(values);
+        fPreset = -1;
+        fPresetUser = false;
+        fPresetName = "Random";
+    }
+
+    void applyPreset(const int index)
+    {
+        loadValues(kDamascusPresets[index].values);
+        fPreset = index;
+        fPresetUser = false;
+        fPresetName = kDamascusPresets[index].name;
+    }
+
+    // a saved preset, read from its file now (it may have been changed by another instance)
+    void applyUserPreset(const std::string& name)
+    {
+        float values[kPresetParamCount];
+        if (!DamascusUserPresets::load(name, values))
+            return;
+        loadValues(values);
+        fPreset = -1;
+        fPresetUser = true;
+        fPresetName = name;
+    }
+
+    // next (+1) or previous (-1) preset, factory presets then saved ones, in a loop
     void stepPreset(const int step)
     {
-        fPreset = (fPreset + step + kDamascusPresetCount) % kDamascusPresetCount;
-        for (int i = 0; i < kPresetParamCount; ++i)
-            setOnce(i, kDamascusPresets[fPreset].values[i]);
+        fUserNames = DamascusUserPresets::list();
+        const int n = kDamascusPresetCount + static_cast<int>(fUserNames.size());
+        int pos = fPreset < 0 ? (step > 0 ? -1 : 0) : fPreset;   // Random: from the first one
+        if (fPresetUser)
+        {
+            pos = kDamascusPresetCount - 1;   // deleted meanwhile: between the two sections
+            for (size_t j = 0; j < fUserNames.size(); ++j)
+                if (DamascusUserPresets::sameName(fUserNames[j], fPresetName))
+                    pos = kDamascusPresetCount + static_cast<int>(j);
+        }
+        pos = (pos + step + n) % n;
+        if (pos < kDamascusPresetCount)
+            applyPreset(pos);
+        else
+            applyUserPreset(fUserNames[pos - kDamascusPresetCount]);
+    }
+
+    bool isCurrentRow(const MenuRow& m) const
+    {
+        if (m.kind == kRowFactory)
+            return !fPresetUser && fPreset == m.index;
+        return m.kind == kRowUser && fPresetUser && DamascusUserPresets::sameName(fUserNames[m.index], fPresetName);
+    }
+
+    // ---- preset list: rows, read again from the folder each time the list opens
+
+    void buildRows()
+    {
+        fUserNames = DamascusUserPresets::list();
+        fRows.clear();
+        float y = 4.0f;
+        const auto add = [&](const int kind, const int index, const float h) {
+            fRows.push_back({ kind, index, y, h });
+            y += h;
+        };
+        add(kRowHeader, 0, kMenuHeaderH);
+        for (int i = 0; i < kDamascusPresetCount; ++i)
+            add(kRowFactory, i, kMenuItemH);
+        add(kRowHeader, 1, kMenuHeaderH + 10.0f);
+        if (fUserNames.empty())
+            add(kRowNone, 0, kMenuItemH);
+        for (size_t j = 0; j < fUserNames.size(); ++j)
+            add(kRowUser, static_cast<int>(j), kMenuItemH);
+        add(kRowDivider, 0, kMenuDividerH);
+        add(kRowSave, 0, kMenuItemH);
+        fMenuContentH = y + 4.0f;
+        fMenuScroll = std::fmin(fMenuScroll, std::fmax(fMenuContentH - menuVisibleH(), 0.0f));
+    }
+
+    static float menuTop() { return kPreset.y + kPreset.h + 4.0f; }
+
+    float menuVisibleH() const { return std::fmin(fMenuContentH, kH - menuTop() - 8.0f); }
+
+    Rect rowRect(const int i) const
+    {
+        return { kPreset.x, menuTop() + fRows[i].y - fMenuScroll, kPreset.w, fRows[i].h };
+    }
+
+    // cross that deletes a saved preset (on the right of its row)
+    static Rect crossRect(const Rect& r) { return { r.x + r.w - 26.0f, r.y, 26.0f, r.h }; }
+
+    int rowAt(const float x, const float y) const
+    {
+        const Rect list = { kPreset.x, menuTop(), kPreset.w, menuVisibleH() };
+        if (!list.contains(x, y))
+            return -1;
+        for (int i = 0; i < static_cast<int>(fRows.size()); ++i)
+            if (rowRect(i).contains(x, y))
+                return i;
+        return -1;
+    }
+
+    void openMenu()
+    {
+        fMenuScroll = 0.0f;
+        buildRows();
+        fMenuOpen = true;
+        fMenuHover = fDeleteArmed = -1;
+        fMenuOnCross = false;
         repaint();
+    }
+
+    void closeMenu()
+    {
+        fMenuOpen = false;
+        fMenuHover = fDeleteArmed = -1;
+        repaint();
+    }
+
+    void menuClick(const float x, const float y, const bool left)
+    {
+        const int row = rowAt(x, y);
+        if (row < 0)
+        {
+            closeMenu();
+            return;
+        }
+        if (!left)
+            return;
+        const MenuRow m = fRows[row];
+        if (m.kind == kRowUser && crossRect(rowRect(row)).contains(x, y))
+        {
+            // first click arms, second click deletes (no undo)
+            if (fDeleteArmed == row)
+            {
+                DamascusUserPresets::erase(fUserNames[m.index]);
+                buildRows();
+                fDeleteArmed = fMenuHover = -1;
+            }
+            else
+                fDeleteArmed = row;
+            repaint();
+            return;
+        }
+        if (m.kind == kRowFactory)
+        {
+            closeMenu();
+            applyPreset(m.index);
+        }
+        else if (m.kind == kRowUser)
+        {
+            const std::string name = fUserNames[m.index];
+            closeMenu();
+            applyUserPreset(name);
+        }
+        else if (m.kind == kRowSave)
+        {
+            closeMenu();
+            startNaming();
+        }
+    }
+
+    // ---- saving: the name is typed in the preset box
+
+    void startNaming()
+    {
+        fUserNames = DamascusUserPresets::list();
+        fNaming = true;
+        fNameText = fPresetUser ? fPresetName : std::string();
+        fNameError = false;
+        repaint();
+    }
+
+    void cancelNaming()
+    {
+        fNaming = false;
+        repaint();
+    }
+
+    static std::string trimmed(const std::string& s)
+    {
+        const size_t a = s.find_first_not_of(' ');
+        if (a == std::string::npos)
+            return std::string();
+        return s.substr(a, s.find_last_not_of(' ') - a + 1);
+    }
+
+    void commitNaming()
+    {
+        const std::string name = trimmed(fNameText);
+        if (!DamascusUserPresets::validName(name) || DamascusUserPresets::isFactoryName(name))
+            return;   // the hint says why
+        float values[kPresetParamCount];
+        for (int i = 0; i < kPresetParamCount; ++i)
+            values[i] = fValues[i];
+        if (!DamascusUserPresets::save(name, values))
+        {
+            fNameError = true;
+            repaint();
+            return;
+        }
+        for (int i = 0; i < kPresetParamCount; ++i)
+            fPresetValues[i] = values[i];
+        fNaming = false;
+        fPreset = -1;
+        fPresetUser = true;
+        fPresetName = name;
+        repaint();
+    }
+
+    // what Enter will do with the name typed; error: Enter does nothing
+    const char* namingHint(bool& error) const
+    {
+        const std::string name = trimmed(fNameText);
+        error = true;
+        if (fNameError)
+            return "Could not write the preset file (folder not writable).";
+        if (!name.empty() && DamascusUserPresets::isFactoryName(name))
+            return "This is the name of a factory preset: choose another one.";
+        if (!name.empty() && !DamascusUserPresets::validName(name))
+            return "Invalid name: no dot at the end, not CON, PRN, AUX, NUL, COM1 or LPT1.";
+        error = false;
+        if (name.empty())
+            return "Type a name. Enter: save. Esc: cancel.";
+        for (const std::string& other : fUserNames)
+            if (DamascusUserPresets::sameName(other, name))
+                return "Enter: replace your preset of this name. Esc: cancel.";
+        return "Enter: save (kept for all projects on this computer). Esc: cancel.";
     }
 
     bool presetModified() const
     {
         for (int i = 0; i < kPresetParamCount; ++i)
-            if (std::fabs(fValues[i] - kDamascusPresets[fPreset].values[i]) > 1e-3f * (1.0f + std::fabs(fValues[i])))
+            if (std::fabs(fValues[i] - fPresetValues[i]) > 1e-3f * (1.0f + std::fabs(fValues[i])))
                 return true;
         return false;
     }
@@ -605,6 +1146,12 @@ private:
         }
         switch (p)
         {
+        case kParamInputWidth:
+            if (v <= 1e-3f)
+                std::snprintf(buf, size, "mono");
+            else
+                std::snprintf(buf, size, "%.0f %%", v);
+            break;
         case kParamWidth: std::snprintf(buf, size, "%.0f %%", v); break;
         case kParamAbove:
         case kParamMonoBass: frequencyText(v, buf, size); break;
@@ -652,13 +1199,7 @@ private:
             a.allPass(200.0 * std::exp2(0.5 * (k + 0.5)), 2.0, fs);
             c *= response(a, w);
         }
-        if (!isOff(kParamMonoBass))
-        {
-            damascus::Biquad b;
-            b.highPass(std::fmin(static_cast<double>(fValues[kParamMonoBass]), 0.45 * fs), M_SQRT1_2, fs);
-            c *= response(b, w);
-        }
-        return c;
+        return c;   // the input mono bass filters the side of the input only: nothing for a mono input
     }
 
     float plotX(const double hz) const
@@ -714,6 +1255,17 @@ private:
         label(cx, cy + 0.5f, 10, fT->onAccent, ALIGN_CENTER | ALIGN_MIDDLE, number);
         label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, title, 2);
         label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, subtitle, 0.5f);
+    }
+
+    void flowArrowDown(const float x, const float y)
+    {
+        beginPath();
+        moveTo(x - 7, y - 3);
+        lineTo(x, y + 4);
+        lineTo(x + 7, y - 3);
+        closePath();
+        fillColor(fT->brandGlow);
+        fill();
     }
 
     void flowArrow(const float x, const float y)
@@ -849,10 +1401,12 @@ private:
         rect(0, 0, kW, kH);
         fillPaint(radialGradient(kW * 0.5f, kH + 60, 40, 460, fT->bgGlow, transparent(fT->bgGlow)));
         fill();
-        panel(kSecWidth);
+        panel(kSecInput);
+        panel(kSecWiden);
         panel(kSecPlot);
         panel(kSecOut);
-        flowArrow(kSecWidth.x + kSecWidth.w + 6, kSecWidth.y + kSecWidth.h * 0.5f);
+        flowArrowDown(kSecInput.x + kSecInput.w * 0.5f, kSecInput.y + kSecInput.h + 6);
+        flowArrow(kSecWiden.x + kSecWiden.w + 6, kSecWiden.y + kSecWiden.h * 0.5f);
         flowArrow(kSecPlot.x + kSecPlot.w + 6, kSecPlot.y + kSecPlot.h * 0.5f);
     }
 
@@ -888,13 +1442,41 @@ private:
         fillColor(fT->well);
         fill();
         strokeWidth(1.0f);
-        strokeColor(fHover == hoverOf(kPreset) ? fT->hoverEdge : fT->panelEdge);
+        strokeColor(fMenuOpen || fNaming ? fT->gold : fHover == hoverOf(kPreset) ? fT->hoverEdge : fT->panelEdge);
         stroke();
         char name[64];
-        std::snprintf(name, sizeof(name), "%s%s", kDamascusPresets[fPreset].name, presetModified() ? " *" : "");
-        label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        save();
+        intersectScissor(kPreset.x, kPreset.y, kPreset.w - 24, kPreset.h);
+        if (fNaming)
+        {
+            std::snprintf(name, sizeof(name), "%s_", fNameText.c_str());
+            label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        }
+        else
+        {
+            std::snprintf(name, sizeof(name), "%s%s", fPresetName.c_str(), presetModified() ? " *" : "");
+            label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        }
+        restore();
+        // arrow: down when closed, up when open
+        const float ax = kPreset.x + kPreset.w - 14, ay = kPreset.y + kPreset.h * 0.5f, d = fMenuOpen ? -1.0f : 1.0f;
+        beginPath();
+        moveTo(ax - 5, ay - 2.5f * d);
+        lineTo(ax + 5, ay - 2.5f * d);
+        lineTo(ax, ay + 3.5f * d);
+        closePath();
+        fillColor(fMenuOpen ? fT->gold : fT->dim);
+        fill();
+
+        // A / B and copy
+        const char* const ab[2] = { "A", "B" };
+        segmented(kAB, ab, 2, fSlot, 11);
+        button(kCopy, false, fSlot == 0 ? "A>B" : "B>A", 9);
 
         segmented(kTheme, kThemeNames, DamascusPrefs::kThemeCount, fTheme, 9);
+
+        // random: a one-shot button (no state)
+        button(kRandom, false, "RANDOM", 8);
 
         const bool bypassed = fValues[kParamBypass] > 0.5f;
         button(kBypass, bypassed, nullptr);
@@ -903,16 +1485,18 @@ private:
               ALIGN_CENTER | ALIGN_MIDDLE, bypassed ? "BYPASSED" : "ACTIVE", 1.8f);
     }
 
-    void drawWidthSection()
+    void drawStereoSections()
     {
-        sectionTitle(kSecWidth, "1", "WIDTH", "spread of the mid");
+        sectionTitle(kSecInput, "1", "INPUT", "side of the input");
+        sectionTitle(kSecWiden, "2", "WIDEN", "spread of the mid");
     }
 
     void drawOutputSection()
     {
-        sectionTitle(kSecOut, "3", "OUTPUT", "level, check");
+        sectionTitle(kSecOut, "4", "OUTPUT", "level, check");
         const bool mono = fValues[kParamMonoCheck] > 0.5f;
         button(kMono, mono, "MONO", 11);
+        button(kSide, fValues[kParamSideCheck] > 0.5f, "SIDE", 11);
 
         meterBar(0, "IN", fValues[kParamMeterIn], fT->dim);
         meterBar(1, "L", fValues[kParamMeterL], fT->gold);
@@ -1000,7 +1584,13 @@ private:
 
     void drawPlot()
     {
-        sectionTitle(kSecPlot, "2", "RESPONSE", "for a mono input");
+        sectionTitle(kSecPlot, "3", kViewNames[fView], "");
+        segmented(kViewTab, kViewNames, 2, fView, 8.5f);
+        if (fView == 1)
+        {
+            drawScope();
+            return;
+        }
         beginPath();
         roundedRect(kPlot.x, kPlot.y, kPlot.w, kPlot.h, 4);
         fillColor(fT->plot);
@@ -1194,6 +1784,301 @@ private:
             label(vx, vy, big ? 12 : 11, active ? fT->gold : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, buf);
     }
 
+    // ------------------------------------------------------------------ SCOPE
+
+    void setView(const int view)
+    {
+        if (view == fView)
+            return;
+        fView = view;
+        fScopeCount = 0;
+        activateScope(view == 1);
+        setState(kStateKeys[kStateView], view == 1 ? "scope" : "response");
+        repaint();
+    }
+
+    // the output buffer of the plugin (direct access); null if the host gives no access to it
+    damascus::ScopeBuffer* scopeBuffer() const
+    {
+        void* const p = getPluginInstancePointer();
+        if (p == nullptr)
+            return nullptr;
+        damascus::ScopeSource* const src = dynamic_cast<damascus::ScopeSource*>(static_cast<Plugin*>(p));
+        return src != nullptr ? &src->scope : nullptr;
+    }
+
+    // the plugin fills the buffer only while SCOPE is shown (no copy of the output otherwise)
+    void activateScope(const bool on)
+    {
+        if (damascus::ScopeBuffer* const b = scopeBuffer())
+            b->setActive(on);
+    }
+
+    // 30 times a second: the last 40 ms of the output, the automatic gain; nothing new for 0.25 s:
+    // the dots go
+    void readScope()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - fLastScope < std::chrono::milliseconds(33))
+            return;
+        fLastScope = now;
+        const damascus::ScopeBuffer* const b = scopeBuffer();
+        if (b == nullptr)
+            return;
+        const uint32_t n = std::min<uint32_t>(kScopeMax, static_cast<uint32_t>(0.04 * sampleRate()));
+        const uint32_t written = b->last(fScopeL, fScopeR, n);
+        if (written == fScopeWritten)
+        {
+            if (fScopeCount > 0 && now - fLastScopeAudio > std::chrono::milliseconds(250))
+            {
+                fScopeCount = 0;
+                repaint();
+            }
+            return;
+        }
+        fScopeWritten = written;
+        fLastScopeAudio = now;
+        fScopeCount = n;
+        float peak = 0.0f;   // largest distance from the centre, mid or side
+        for (uint32_t i = 0; i < n; ++i)
+            peak = std::fmax(peak, std::fmax(std::fabs(fScopeL[i] + fScopeR[i]), std::fabs(fScopeL[i] - fScopeR[i])));
+        peak *= 0.70710678f;
+        if (peak > 1e-6f)
+        {
+            // at most 90 % of the radius: down at once, up by 0.5 dB a frame, between 0 and +24 dB
+            const float want = std::fmin(std::fmax(0.9f / peak, 1.0f), 16.0f);
+            fScopeGain = want < fScopeGain ? want : std::fmin(want, fScopeGain * 1.06f);
+        }
+        repaint();
+    }
+
+    void drawScope()
+    {
+        beginPath();
+        roundedRect(kPlot.x, kPlot.y, kPlot.w, kPlot.h, 4);
+        fillColor(fT->plot);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->meterEdge);
+        stroke();
+
+        const float cx = kPlot.x + kPlot.w * 0.5f, cy = kPlot.y + kPlot.h * 0.5f, half = 112.0f;
+        const float d = half * 0.70710678f;
+        // circle, mid (up), side (across), L and R (diagonals)
+        beginPath();
+        circle(cx, cy, half);
+        strokeColor(fT->grid);
+        strokeWidth(1.0f);
+        stroke();
+        beginPath();
+        moveTo(cx, cy - half);
+        lineTo(cx, cy + half);
+        moveTo(cx - half, cy);
+        lineTo(cx + half, cy);
+        strokeColor(fT->gridZero);
+        stroke();
+        beginPath();
+        moveTo(cx - d, cy - d);
+        lineTo(cx + d, cy + d);
+        moveTo(cx + d, cy - d);
+        lineTo(cx - d, cy + d);
+        strokeColor(fT->grid);
+        stroke();
+        label(cx, cy - half - 7, 8, fT->faint, ALIGN_CENTER | ALIGN_MIDDLE, "M", 0.5f);
+        label(cx - d - 7, cy - d - 7, 8, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, "L", 0.5f);
+        label(cx + d + 7, cy - d - 7, 8, fT->hot, ALIGN_CENTER | ALIGN_MIDDLE, "R", 0.5f);
+        label(cx + half + 8, cy, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "S", 0.5f);
+
+        const damascus::ScopeBuffer* const b = scopeBuffer();
+#ifdef DAMASCUS_UI_DEMO_SCOPE
+        (void)b;
+        if (false)
+#else
+        if (b == nullptr)
+#endif
+            label(cx, cy + half * 0.5f, 10, fT->dim, ALIGN_CENTER | ALIGN_MIDDLE,
+                  "no access to the audio in this host", 0.3f);
+        else if (fScopeCount > 0)
+        {
+            // each frame a dot: mid up, side across (L alone: up-left)
+            const float a = fScopeGain * half * 0.70710678f;
+            save();
+            scissor(kPlot.x, kPlot.y, kPlot.w, kPlot.h);
+            beginPath();
+            for (uint32_t i = 0; i < fScopeCount; ++i)
+            {
+                const float x = cx + a * (fScopeR[i] - fScopeL[i]);
+                const float y = cy - a * (fScopeL[i] + fScopeR[i]);
+                rect(x - 0.7f, y - 0.7f, 1.4f, 1.4f);
+            }
+            fillColor(withAlpha(fT->gold, 0.55f));
+            fill();
+            restore();
+        }
+
+        // below: what it shows, the gain
+        const float ly = kPlot.y + kPlot.h + 30.0f;
+        label(kPlot.x + 4, ly, 8, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "OUTPUT, LAST 40 MS", 0.5f);
+        char g[32];
+        std::snprintf(g, sizeof(g), "GAIN %+.0f DB", 20.0f * std::log10(fScopeGain));
+        label(kPlot.x + kPlot.w - 4, ly, 8, fT->dim, ALIGN_RIGHT | ALIGN_MIDDLE, g, 0.5f);
+    }
+
+    void drawPresetMenu()
+    {
+        const float x = kPreset.x, w = kPreset.w, top = menuTop(), h = menuVisibleH();
+        beginPath();
+        rect(x - 10, top - 6, w + 20, h + 22);
+        roundedRect(x, top, w, h, 6);
+        pathWinding(CW);
+        fillPaint(boxGradient(x, top + 3, w, h, 8, 12, fT->panelShadow, transparent(fT->panelShadow)));
+        fill();
+        beginPath();
+        roundedRect(x, top, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+
+        save();
+        scissor(x, top + 1, w, h - 2);
+        for (int i = 0; i < static_cast<int>(fRows.size()); ++i)
+        {
+            const MenuRow& m = fRows[i];
+            const Rect r = rowRect(i);
+            if (r.y + r.h < top || r.y > top + h)
+                continue;
+            const float cy = r.y + r.h * 0.5f;
+            const bool hover = i == fMenuHover;
+            switch (m.kind)
+            {
+            case kRowHeader:
+                if (m.index == 1)
+                    menuLine(x, w, r.y + 5.0f);
+                label(x + 12, r.y + r.h - 9.0f, 8.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE,
+                      m.index == 0 ? "FACTORY" : "USER", 1.5f);
+                break;
+            case kRowDivider:
+                menuLine(x, w, cy);
+                break;
+            case kRowNone:
+                label(x + 22, cy, 11, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "none saved yet", 0.3f);
+                break;
+            case kRowSave:
+                if (hover)
+                    menuHighlight(r);
+                label(x + 12, cy, 12, hover ? fT->onAccent : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "+", 0.0f);
+                label(x + 22, cy, 12, hover ? fT->onAccent : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE,
+                      "Save current settings...", 0.3f);
+                break;
+            default:   // factory or saved preset
+            {
+                const bool user = m.kind == kRowUser;
+                const bool armed = user && i == fDeleteArmed;
+                if (hover)
+                    menuHighlight(r);
+                const Color c = hover ? fT->onAccent : isCurrentRow(m) ? fT->gold : fT->text;
+                if (isCurrentRow(m))
+                {
+                    beginPath();
+                    circle(x + 12, cy, 2.5f);
+                    fillColor(c);
+                    fill();
+                }
+                save();
+                intersectScissor(x, r.y, w - (armed ? 70.0f : user && hover ? 28.0f : 6.0f), r.h);
+                label(x + 22, cy, 12, c, ALIGN_LEFT | ALIGN_MIDDLE,
+                      user ? fUserNames[m.index].c_str() : kDamascusPresets[m.index].name, 0.5f);
+                restore();
+                if (user && (hover || armed))
+                {
+                    // cross: delete (first click arms, the second deletes)
+                    const Rect cr = crossRect(r);
+                    const float ccx = cr.x + cr.w * 0.5f;
+                    const Color xc = armed ? fT->ledOn : fMenuOnCross ? fT->onAccent : Color(fT->onAccent, fT->sel0, 0.45f);
+                    if (armed)
+                    {
+                        beginPath();
+                        roundedRect(cr.x + 3, r.y + 3, cr.w - 6, r.h - 6, 3);
+                        fillColor(fT->deep);
+                        fill();
+                        label(cr.x - 4, cy, 10, hover ? fT->onAccent : fT->hot, ALIGN_RIGHT | ALIGN_MIDDLE, "delete?", 0.5f);
+                    }
+                    beginPath();
+                    moveTo(ccx - 3.5f, cy - 3.5f);
+                    lineTo(ccx + 3.5f, cy + 3.5f);
+                    moveTo(ccx + 3.5f, cy - 3.5f);
+                    lineTo(ccx - 3.5f, cy + 3.5f);
+                    lineCap(ROUND);
+                    strokeWidth(1.6f);
+                    strokeColor(xc);
+                    stroke();
+                }
+                break;
+            }
+            }
+        }
+        restore();
+
+        // scroll bar when the list is longer than the window
+        if (fMenuContentH > h)
+        {
+            const float most = fMenuContentH - h;
+            const float bh = h * h / fMenuContentH;
+            beginPath();
+            roundedRect(x + w - 4, top + 2 + (h - 4 - bh) * (fMenuScroll / most), 2.5f, bh, 1.2f);
+            fillColor(fT->dim);
+            fill();
+        }
+    }
+
+    void menuLine(const float x, const float w, const float y)
+    {
+        beginPath();
+        moveTo(x + 8, y + 0.5f);
+        lineTo(x + w - 8, y + 0.5f);
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+    }
+
+    void menuHighlight(const Rect& r)
+    {
+        beginPath();
+        roundedRect(r.x + 2, r.y + 1, r.w - 4, r.h - 2, 4);
+        fillPaint(linearGradient(0, r.y, 0, r.y + r.h, fT->sel0, fT->sel1));
+        fill();
+    }
+
+    // under the box while a name is typed: what Enter will do
+    void drawNamingHint()
+    {
+        bool error = false;
+        const char* const hint = namingHint(error);
+        const float w = 260.0f, pad = 10.0f, x = kPreset.x, y = kPreset.y + kPreset.h + 6.0f;
+        fontFaceId(fFont);
+        fontSize(10);
+        textLetterSpacing(0);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        float bounds[4];
+        textBoxBounds(0, 0, w - 2 * pad, hint, nullptr, bounds);
+        const float h = 26.0f + (bounds[3] - bounds[1]) + 6.0f;
+        beginPath();
+        roundedRect(x, y, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(error ? fT->hot : fT->tipEdge);
+        stroke();
+        label(x + pad, y + 13, 11, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, "SAVE PRESET", 0.5f);
+        fontSize(10);
+        textLetterSpacing(0);
+        fillColor(error ? fT->hot : fT->text);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        textBox(x + pad, y + 24, w - 2 * pad, hint, nullptr);
+    }
+
     void drawTooltip(const int hover)
     {
         char title[128];
@@ -1204,7 +2089,7 @@ private:
             const KnobDef& d = kKnobs[hover];
             char v[48];
             valueText(d.param, v, sizeof(v));
-            std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
+            std::snprintf(title, sizeof(title), "%s  %s", d.title, v);
             help = d.help;
             const float r = d.r + 10;
             anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r };
@@ -1227,6 +2112,11 @@ private:
                 std::snprintf(title, sizeof(title), "%s", z.title);
             help = z.help;
             anchor = z.r;
+            if (zone == kZonePlot && fView == 1)
+            {
+                std::snprintf(title, sizeof(title), "SCOPE");
+                help = kScopeHelp;
+            }
         }
 
         const float w = 290.0f, pad = 10.0f;
@@ -1270,7 +2160,40 @@ private:
     int fLastClickTarget = -1;
     uint fLastClickTime = 0;
     float fLastY = 0.0f;
+    // current preset: factory (fPreset, -1 if none) or saved (fPresetUser), its values when loaded (for the "*")
     int fPreset = 0;
+    bool fPresetUser = false;
+    std::string fPresetName = kDamascusPresets[0].name;
+    float fPresetValues[kPresetParamCount];
+    std::mt19937 fRandom { std::random_device{}() };
+    // preset list
+    bool fMenuOpen = false;
+    std::vector<MenuRow> fRows;
+    std::vector<std::string> fUserNames;   // saved presets, read when the list opens
+    int fMenuHover = -1;                   // selectable row under the mouse (-1: none)
+    bool fMenuOnCross = false;             // the mouse is on the cross of that row
+    int fDeleteArmed = -1;                 // row whose cross was clicked once
+    float fMenuScroll = 0.0f, fMenuContentH = 0.0f;
+    // A / B sets: fSlot is live, the other is stored
+    struct Slot {
+        float values[kPresetParamCount];
+        float presetValues[kPresetParamCount];
+        int preset = 0;
+        bool user = false;
+        std::string name;
+        bool set = false;
+    };
+    Slot fSlots[2];
+    int fSlot = 0;
+    // SCOPE (fView 1): the last frames of the output, read in uiIdle
+    int fView = 0;
+    float fScopeL[kScopeMax] = {}, fScopeR[kScopeMax] = {};
+    uint32_t fScopeCount = 0, fScopeWritten = 0;
+    float fScopeGain = 1.0f;
+    std::chrono::steady_clock::time_point fLastScope, fLastScopeAudio;
+    // name of a preset being saved
+    bool fNaming = false, fNameError = false;
+    std::string fNameText;
     char fEditText[32] = {};
     bool fEditFresh = false;
     bool fMetersChanged = false;

@@ -14,8 +14,10 @@
 
 #include "DistrhoPlugin.hpp"
 #include "WidenCore.hpp"
+#include "ScopeBuffer.hpp"
 
 #include <cmath>
+#include <cstring>
 
 #if defined(__SSE__) || defined(_M_X64)
 # include <xmmintrin.h>
@@ -42,11 +44,12 @@ static inline float gainToDb(const float g, const float floorDb)
     return g > 0.0f ? std::fmax(20.0f * std::log10(g), floorDb) : floorDb;
 }
 
-class DamascusPlugin : public Plugin
+// a ScopeSource: the interface reads the last output samples (SCOPE view) by the direct access of DPF
+class DamascusPlugin : public Plugin, public damascus::ScopeSource
 {
 public:
     DamascusPlugin()
-        : Plugin(kParamCount, kDamascusPresetCount, 0)
+        : Plugin(kParamCount, kDamascusPresetCount, kStateCount)
     {
         for (uint32_t i = 0; i < kParamCount; ++i)
             fParams[i] = kDamascusRanges[i].def;
@@ -58,11 +61,11 @@ protected:
     const char* getDescription() const override
     {
         return "Stereo widener: the mids and highs of the mono sum spread between left and right by allpass "
-               "filters (Thumpsten's Width), the lows in the centre, the mono sum unchanged; mono bass option.";
+               "filters (Thumpsten's Width), the lows in the centre, the mono sum unchanged; width and mono bass of the input.";
     }
     const char* getMaker() const override { return "Damascus"; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
-    uint32_t getVersion() const override { return d_version(1, 0, 0); }
+    uint32_t getVersion() const override { return d_version(1, 1, 0); }
 
     void initParameter(const uint32_t index, Parameter& p) override
     {
@@ -77,18 +80,23 @@ protected:
         p.hints = kParameterIsAutomatable;
         switch (index)
         {
+        case kParamInputWidth: set(p, "Input width", "input_width", "%"); break;
         case kParamWidth:    set(p, "Width", "width", "%"); break;
         case kParamAbove:
             set(p, "Above", "above", "Hz");
             p.hints |= kParameterIsLogarithmic;
             break;
         case kParamMonoBass:
-            set(p, "Mono bass", "mono_bass", "Hz");
+            set(p, "Input mono bass", "input_mono_bass", "Hz");
             p.hints |= kParameterIsLogarithmic;
             break;
         case kParamOutput:   set(p, "Output", "output", "dB"); break;
         case kParamMonoCheck:
             set(p, "Mono check", "mono_check", "");
+            p.hints |= kParameterIsBoolean | kParameterIsInteger;
+            break;
+        case kParamSideCheck:
+            set(p, "Side check", "side_check", "");
             p.hints |= kParameterIsBoolean | kParameterIsInteger;
             break;
         case kParamMeterIn:  output(p, "Input peak", "meter_in", "dB"); break;
@@ -101,6 +109,32 @@ protected:
             p.ranges.def = 0.0f;
             break;
         }
+    }
+
+    // state of the interface (A/B comparison), saved with the project; nothing for the DSP
+    void initState(const uint32_t index, State& state) override
+    {
+        if (index >= static_cast<uint32_t>(kStateCount))
+            return;
+        state.key = kStateKeys[index];
+        state.defaultValue = "";
+        state.label = kStateLabels[index];
+        state.hints = kStateIsOnlyForUI;
+    }
+
+    void setState(const char* const key, const char* const value) override
+    {
+        for (int i = 0; i < kStateCount; ++i)
+            if (std::strcmp(key, kStateKeys[i]) == 0)
+                fStates[i] = value;
+    }
+
+    String getState(const char* const key) const override
+    {
+        for (int i = 0; i < kStateCount; ++i)
+            if (std::strcmp(key, kStateKeys[i]) == 0)
+                return fStates[i];
+        return String();
     }
 
     void initProgramName(const uint32_t index, String& name) override
@@ -155,6 +189,7 @@ protected:
         fParams[kParamMeterL] = gainToDb(fMeterL, -60.0f);
         fParams[kParamMeterR] = gainToDb(fMeterR, -60.0f);
         fParams[kParamCorrelation] = static_cast<float>(m.correlation);
+        scope.push(outputs[0], outputs[1], frames);
     }
 
 private:
@@ -178,6 +213,7 @@ private:
 
     float fParams[kParamCount];
     damascus::Widener fCore;
+    String fStates[kStateCount];   // strings of the interface, only kept for the host
     float fMeterIn = 0.0f, fMeterL = 0.0f, fMeterR = 0.0f;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DamascusPlugin)

@@ -9,16 +9,27 @@ forgées ensemble, motifs ondulés comme la courbe de réponse) ; aucun greffon 
 ## Principe
 
 - m = (L + R) / 2, s = (L − R) / 2 ; a = passe-tout(passe-haut(m)) ; côté = s + g·a, g = WIDTH / 100 / √2
-  (loi de Thumpsten, 0 à 0,707) ; MONO BASS (passe-haut de Butterworth 12 dB/octave sur tout le côté, celui de
-  l'entrée compris : loi du Mono bass de Tinplate) ; L' = m + côté, R' = m − côté.
+  (loi de Thumpsten, 0 à 0,707) ; e = INPUT WIDTH / 100 ; B = INPUT MONO BASS (passe-haut de Butterworth
+  12 dB/octave, loi du Mono bass de Tinplate, 20 Hz-20 kHz, au plus 0,45 fs) **sur le côté de l'entrée seulement** :
+  côté = B(e·s) + g·a ; L' = m + côté, R' = m − côté.
+  **1.1.0** (demandes de l'utilisateur du 2026-12-17) : en 1.0.0, MONO BASS filtrait tout le côté et s'arrêtait à
+  500 Hz, INPUT WIDTH n'existait pas. But : un grave
+  large qui tient en club (subwoofers sur la somme mono) : retirer le grave stéréo de l'entrée, qui s'y perd, et
+  rendre de la largeur par le côté ajouté, qui disparaît dans la somme mono sans rien lui retirer (ABOVE plus bas
+  qu'INPUT MONO BASS). Écarté : ne pas filtrer le côté ajouté seulement si ABOVE < MONO BASS (saut au croisement).
+  INPUT WIDTH à 0 = entrée mono exacte ; MONO BASS à 20 kHz laisse un peu de côté au-dessus (choix de
+  l'utilisateur : pas de position « ALL »). **Ordre des paramètres changé** (aucun projet n'employait la 1.0.0,
+  décision) : `input_width`, `input_mono_bass` (symbole renommé), `width`, `above`, `output`, `mono_check`, Bypass.
 - **Somme mono inchangée** (L' + R' = L + R), quels que soient les réglages : rien ne s'annule en mono.
 - Passe-haut : deux RBJ à ABOVE, Q 1/√2 (24 dB/octave) ; passe-tout : 12 RBJ, Q 2, de 238 Hz à 10,8 kHz
   (deux tours de phase par octave), comme Thumpsten. Le grave sous ABOVE reste tel qu'il arrive.
 - Entrée mono (L = R) et réglages fixes : sortie identique au bit à `widen()` de Thumpsten à la même
   fréquence d'échantillonnage (options strictes ; à l'arrondi près sous `-ffast-math`, les options du greffon).
-  WIDTH 0 et MONO BASS coupé : la sortie est l'entrée, au bit.
-- Changements : gain du côté et OUTPUT en rampe de 20 ms, MONO et Bypass en fondu de 10 ms, ABOVE et MONO BASS
-  glissent en fréquence logarithmique (20 ms, coefficients tous les 16 échantillons, états gardés).
+  Identité avec Thumpsten vraie aussi quel que soit INPUT MONO BASS (côté de l'entrée nul).
+  WIDTH 0, INPUT WIDTH 100 % et INPUT MONO BASS coupé : la sortie est l'entrée, au bit ; INPUT WIDTH 0 et WIDTH 0 :
+  L' = R' = (L + R)/2 au bit.
+- Changements : gains des côtés (entrée et ajouté) et OUTPUT en rampe de 20 ms, MONO et Bypass en fondu de 10 ms, ABOVE et INPUT MONO
+  BASS glissent en fréquence logarithmique (20 ms, coefficients tous les 16 échantillons, états gardés).
 - Pas de latence. Le côté ajouté peut faire dépasser 0 dBFS sur un canal (rendu de la boucle à 0 dBFS :
   +3,2 dBFS à WIDTH 100 %) : OUTPUT est là pour ça.
 
@@ -26,25 +37,41 @@ forgées ensemble, motifs ondulés comme la courbe de réponse) ; aucun greffon 
 
 | Paramètre | Plage | Défaut |
 |---|---|---|
+| `input_width` INPUT WIDTH | 0 (mono)-100 % | 100 % |
+| `input_mono_bass` INPUT MONO BASS | 20 (coupé)-20 000 Hz (log) | coupé |
 | `width` WIDTH | 0-100 % (0 = coupé) | 50 % |
 | `above` ABOVE | 100-2000 Hz (log) | 300 Hz (bornes et défaut de Thumpsten) |
-| `mono_bass` MONO BASS | 20 (coupé)-500 Hz (log) | coupé |
 | `output` OUTPUT | −24 à +12 dB | 0 dB |
 | `mono_check` MONO | écoute de la somme mono sur les deux canaux | coupé |
+| `side_check` SIDE | écoute du côté (L − R)/2 sur les deux canaux (1.1.0) ; MONO et SIDE s'excluent dans l'interface, SIDE l'emporte si l'automation met les deux | coupé |
 | Bypass | désignation de l'hôte | |
 | Sorties | `meter_in`, `meter_l`, `meter_r` (crêtes, chute 1/e en 250 ms), `correlation` (−1..1, 300 ms, 0 sous −90 dB) | |
 
 Préréglages d'usine (programmes DPF) : Default, Subtle (25 %, 500 Hz), Wide (100 %, 200 Hz), Highs only
-(100 %, 1,5 kHz), Wide, mono bass (100 %, 300 Hz, 120 Hz), Mono bass only (0 %, 150 Hz). **Pas réglés à l'oreille.**
+(100 %, 1,5 kHz), Wide, mono bass (100 %, 300 Hz, 120 Hz), Mono bass only (0 %, 150 Hz), **Club bass** (50 %, 100 Hz, 150 Hz ; 1.1.0) ; tous à INPUT WIDTH
+100 %. MID = MONO (milieu (L + R)/2) : pas de bouton MID (choix proposé : garder le nom MONO). **Pas réglés à l'oreille.**
 
 ## Interface
 
 900 × 440, redimensionnable (rapport gardé), styles de Tinplate (boutons, panneaux, bulles) ; thèmes ETCHED
 (sombre : lame damassée attaquée à l'acide, couleurs de revenu de l'acier, bronze et violet) | POLISHED (clair), préférence de l'utilisateur (`DamascusPrefs.hpp`,
-`~/.config/damascus/damascus.conf`, `%APPDATA%\Damascus\damascus.conf`). 1 WIDTH (WIDTH, ABOVE, MONO BASS) → 2 RESPONSE
-(pour une entrée mono : niveaux de gauche et de droite, côté en aplat, somme mono à 0 dB, ABOVE et MONO BASS en
-pointillé ; calculés à partir des filtres de `WidenCore.hpp` à la fréquence de l'hôte) → 3 OUTPUT (OUTPUT, MONO,
-vu-mètres IN, L, R, corrélation). Préréglages : flèches, clic ou molette sur la boîte (« * » si modifié). Boutons :
+`~/.config/damascus/damascus.conf`, `%APPDATA%\Damascus\damascus.conf`). À gauche, 1 INPUT (WIDTH, MONO BASS) au-dessus
+de 2 WIDEN (WIDTH, ABOVE), **tous les boutons de la même taille** (demande de l'utilisateur, 1.1.0) → 3 RESPONSE
+(pour une entrée mono : niveaux de gauche et de droite, côté en aplat, somme mono à 0 dB, ABOVE et INPUT MONO BASS en
+pointillé (INPUT sans effet sur ces courbes) ; calculés à partir des filtres de `WidenCore.hpp` à la fréquence de l'hôte) → 4 OUTPUT (OUTPUT, MONO, SIDE,
+vu-mètres IN, L, R, corrélation). Préréglages : flèches ou molette sur la boîte (« * » si modifié) ; un clic ouvre la
+liste déroulante (FACTORY, USER, « Save current settings... », croix de suppression en deux clics) ; **préréglages de
+l'utilisateur, A | B (état DPF `ab`), RANDOM** repris de Tinplate (1.1.0, décision de l'utilisateur du 2026-12-17 ;
+RANDOM tire INPUT WIDTH, INPUT MONO BASS, WIDTH, ABOVE sur la course des boutons, OUTPUT gardé ; non essayés à la
+souris). Démonstration de la liste : `-DDAMASCUS_UI_DEMO_MENU=<ligne survolée>`.
+**3 RESPONSE | SCOPE** (1.1.0, accord de l'utilisateur) : onglets en haut à droite de la section, vue enregistrée
+avec le projet (état DPF `view`, interface seule). SCOPE = vectorscope de la sortie (milieu en haut, côté en
+travers, 40 ms, 30 images/s, gain automatique 0 à +24 dB, points effacés après 0,25 s sans audio). Données :
+`plugin/ScopeBuffer.hpp` (anneau de 8192 trames en atomiques relâchés, 64 Ko par instance), rempli par `run()`
+**seulement quand SCOPE est affiché** (`setActive` par l'interface ; demande de l'utilisateur : rien à la charge du
+son sinon), lu par l'**accès direct de DPF** (`DISTRHO_PLUGIN_WANT_DIRECT_ACCESS`, `dynamic_cast` du pointeur du
+greffon vers `ScopeSource`) ; d'où le **LV2 en un seul binaire** (`lv2` au lieu de `lv2_sep` : `damascus_widener.so`,
+l'interface demande `instance-access` à l'hôte). Démonstration : `-DDAMASCUS_UI_DEMO_SCOPE=1` (bruit élargi). Boutons :
 glisser (Maj = fin), molette, double-clic ou Ctrl+clic = défaut, clic droit = saisie (point ou virgule).
 Captures : `doc/captures/etched.png` (Default), `doc/captures/polished.png` (Wide, mono bass).
 **Fond en acier damassé** (demande de l'utilisateur, « très chouette ») : `plugin/DamascusPattern.hpp`, motif calculé
@@ -63,10 +90,13 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
 | `plugin/DamascusParams.hpp` | paramètres, plages, préréglages d'usine |
 | `plugin/DamascusPlugin.cpp` | greffon DPF (vu-mètres, programmes, Bypass) |
 | `plugin/DamascusUI.cpp`, `plugin/DamascusPrefs.hpp` | interface NanoVG ; thème (préférences de Tinplate renommées) |
-| `tests/test_dsp.cpp` | 82 contrôles : identité au bit avec Thumpsten (3 fréquences × 5 WIDTH × 4 ABOVE), identité à WIDTH 0, Bypass, somme mono gardée avec des réglages qui bougent (≤ 2e-7), grave au centre (< −60 dB à 50 Hz), côté à 3 kHz = 0,707, MONO BASS (côté à 30 Hz < −20 dB, milieu au bit), vu-mètres et corrélation, MONO, stabilité de 22 à 192 kHz, glissement d'ABOVE |
+| `tests/test_dsp.cpp` | 148 contrôles : identité au bit avec Thumpsten (3 fréquences × 5 WIDTH × 4 ABOVE × INPUT MONO BASS coupé ou à 500 Hz), identité à WIDTH 0, Bypass, somme mono gardée avec des réglages qui bougent (≤ 2e-7), grave au centre (< −60 dB à 50 Hz), côté à 3 kHz = 0,707, INPUT MONO BASS (côté à 30 Hz < −20 dB, milieu au bit ; côté ajouté inchangé, ≤ 1e-6, test qui échoue sur la 1.0.0), INPUT WIDTH (0 : somme mono au bit ; 50 : côté moitié ; 0 et WIDTH 100 : somme mono élargie), vu-mètres et corrélation, MONO, SIDE (seul et avec MONO), stabilité de 22 à 192 kHz, glissement d'ABOVE |
 | `plugin/DamascusPattern.hpp`, `tools/pattern_preview.cpp` | motif d'acier damassé du fond ; son aperçu en PPM |
+| `plugin/ScopeBuffer.hpp` | dernières trames de la sortie pour SCOPE (anneau sans verrou, actif seulement si SCOPE est affiché) |
+| `plugin/DamascusUserPresets.hpp` | préréglages de l'utilisateur : `presets/<nom>.preset` à côté de `damascus.conf` (celui de Tinplate renommé) |
 | `tests/test_prefs.cpp` | thème (celui de Tinplate renommé) |
-| `tools/render.cpp` | `build/render [-w %] [-a Hz] [-b Hz] [-o dB] [-m] in.wav out.wav` |
+| `tests/test_user_presets.cpp` | préréglages de l'utilisateur (celui de Tinplate adapté ; lancé par `build.sh` dans un dossier personnel vide) |
+| `tools/render.cpp` | `build/render [-i %] [-b Hz] [-w %] [-a Hz] [-o dB] [-m] in.wav out.wav` |
 | `tools/ecoute.sh`, `tools/boucle.py` | rendus d'écoute `build/ecoute/` (boucle synthétique ; kick de Thumpsten, pluck et lead secs pris dans `../spectrolite_vst3/build/ecoute/` s'ils y sont) |
 | `tools/validate_vst3.sh` | validateur VST3 (validateurs déjà construits dans `../noise_padifier_vst3/build/vst3val` : repris tels quels, leur cache CMake date de l'ancien chemin) |
 | `tools/capture_ui.sh`, `tools/demo_build.sh` | capture de la version autonome sous Wine (900 × 440) ; version autonome de démonstration |
@@ -75,6 +105,14 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
 
 ## État (2026-12-16)
 
+- **1.1.0 publiée (2026-12-17)**, release `v1.1.0` (release `v1.0.0` retirée, étiquette gardée) : INPUT MONO BASS sur le côté de l'entrée seulement
+  et jusqu'à 20 kHz, INPUT WIDTH, cadres INPUT et WIDEN, boutons de même taille, ordre des paramètres, bouton
+  SIDE, préréglage Club bass, préréglages de l'utilisateur, A | B, RANDOM, onglet SCOPE ; tests 148/148 (+ préréglages de
+  l'utilisateur) stricts et `-ffast-math`, manuels FR/EN (6 pages : sections, schéma, formules, conseils « club » et
+  « stéréo douteux »), README, captures refaites, numéro 1.1.0 partout. Installateur essayé sous Wine (préfixe neuf `build/wine_inst110` : VST3, CLAP, manuels identiques, 2
+  raccourcis, `DisplayVersion` 1.1.0, désinstalleur qui retire tout) ; archives `build/release/1.1.0/`, notes
+  `build/release/notes-1.1.0.md`. Restent : écoute, essai à la souris dans un vrai hôte (liste, A | B, SCOPE avec
+  de l'audio), installateur sur un vrai Windows.
 - Fait : DSP, tests 82/82 (stricts et `-ffast-math`), greffons VST3/CLAP Windows et Linux, LV2 Linux
   (construits sans avertissement), validateur VST3 47/47 Linux et Windows (assertion `outparamsptr` de DPF
   affichée, sans échec, comme les autres greffons), interface et captures, rendus d'écoute `build/ecoute/`
@@ -98,7 +136,7 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
   notes `build/release/notes-1.0.0.md`) ; topics ; ligne sur la page de l'organisation (`7e1c3d7`) ; aperçu social
   `../logos/apercu_social/damascus_widener.png` **à téléverser à la main** (Settings → Social preview).
 - Non fait : écoute, essai dans un vrai hôte (souris, saisie, redimensionnement), préréglages à l'oreille,
-  préréglages de l'utilisateur, A/B, RANDOM, installateur sur un vrai Windows.
+  installateur sur un vrai Windows.
 
 ## Pour reprendre
 
@@ -115,4 +153,6 @@ Aperçu hors greffon : `build/pattern_preview out.ppm [échelle [couleurs]]`.
   `build/release/notes-<V>.md`, étiquette `v<V>`, `/usr/bin/gh release create`, ancienne release retirée
   (étiquette gardée).
 - Pistes proposées, sans décision : WIDTH au-delà de 100 % (g ≥ 1 : creux complets sur un canal), nombre et
-  étendue des passe-tout réglables, côté de l'entrée réglable (élargisseur M/S classique en plus).
+  étendue des passe-tout réglables, INPUT WIDTH au-delà de 100 % (garde la somme mono ; corrélation négative
+  possible), garde-fou de marge (OUTPUT compensé ou écrêteur doux), largeur réduite si la corrélation tombe,
+  (session du 2026-12-17).

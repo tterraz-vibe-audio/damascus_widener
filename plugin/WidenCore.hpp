@@ -8,20 +8,25 @@
  * mid of a stereo input:
  *   m = (L + R) / 2, s = (L - R) / 2                       (exact in double for float inputs)
  *   a = allpasses(high-pass(m))                             the mid above Above, its phase spread
- *   side = s + g a,  g = width / 100 / sqrt 2               (Thumpsten's law, 0 .. 0.707)
- *   side -> mono bass (2nd-order Butterworth high-pass, Tinplate's Mono bass; off at its minimum)
+ *   side = B(k s) + g a,  g = width / 100 / sqrt 2          (Thumpsten's law, 0 .. 0.707)
+ *   k: input width / 100 (0: the input made mono, 1: untouched)
+ *   B: input mono bass, a 2nd-order Butterworth high-pass on the side of the input only (Tinplate's
+ *      Mono bass; off at its minimum, up to 20 kHz, at most 0.45 fs): the lows of the input made mono,
+ *      the added side untouched (1.1.0; in 1.0.0 it filtered the whole side, and k did not exist)
  *   L' = m + side, R' = m - side
- * so L' + R' = 2 m: the mono sum is the input's, whatever the settings (only the side changes).
+ * so L' + R' = 2 m: the mono sum is the input's, whatever the settings (only the side changes): the
+ * added side, lows included, vanishes in the mono sum and takes nothing from it (club subwoofers fed
+ * with the mono sum get the mid of the input).
  * High-pass: two RBJ high-passes at Above, Q 1/sqrt 2 (Butterworth squared, 24 dB/octave);
  * allpasses: 12 RBJ allpasses, Q 2, at 200 x 2^((k + 1/2) / 2) Hz (238 Hz .. 10.8 kHz: two turns of
  * phase per octave), as Thumpsten.  For a mono input (L = R = x) and settings that stay still, the
- * output is that of Thumpsten's widen() at the same sample rate, to the bit (tests/test_dsp.cpp; under
- * -ffast-math, the options of the plugin, to the rounding).
- * Width 0 and mono bass off: the output is the input, to the bit (the filters still run, so that
+ * output is that of Thumpsten's widen() at the same sample rate, to the bit, whatever the input mono
+ * bass (tests/test_dsp.cpp; under -ffast-math, the options of the plugin, to the rounding).
+ * Width 0, input width 100 % and input mono bass off: the output is the input, to the bit (the filters still run, so that
  * turning Width up finds them in step).
  *
- * Changes: the side gain and the output gain go linearly to their new value in 20 ms, mono check and
- * bypass crossfade in 10 ms; Above and Mono bass glide in log frequency (time constant 20 ms, the
+ * Changes: the side gains (input and added) and the output gain go linearly to their new value in 20 ms, mono check,
+ * side check and bypass crossfade in 10 ms; Above and input mono bass glide in log frequency (time constant 20 ms, the
  * coefficients computed every 16 samples, the states kept), then take their value exactly.
  */
 #ifndef DAMASCUS_WIDEN_CORE_HPP_INCLUDED
@@ -194,8 +199,10 @@ public:
         setAbove();
         setMonoBass();
         fGain.reset(sideGain(fP[kParamWidth]));
+        fInWidth.reset(0.01 * fP[kParamInputWidth]);
         fOut.reset(std::pow(10.0, fP[kParamOutput] / 20.0));
         fMono.reset(fP[kParamMonoCheck] > 0.5f ? 1.0 : 0.0);
+        fSide.reset(fP[kParamSideCheck] > 0.5f ? 1.0 : 0.0);
         fBypass.reset(fP[kParamBypass] > 0.5f ? 1.0 : 0.0);
         fChunkLeft = 0;
         fLL = fRR = fLR = 0.0;
@@ -206,8 +213,10 @@ public:
     {
         const int ramp = static_cast<int>(0.02 * fFs), fade = static_cast<int>(0.01 * fFs);
         fGain.set(sideGain(fP[kParamWidth]), ramp);
+        fInWidth.set(0.01 * fP[kParamInputWidth], ramp);
         fOut.set(std::pow(10.0, fP[kParamOutput] / 20.0), ramp);
         fMono.set(fP[kParamMonoCheck] > 0.5f ? 1.0 : 0.0, fade);
+        fSide.set(fP[kParamSideCheck] > 0.5f ? 1.0 : 0.0, fade);
         fBypass.set(fP[kParamBypass] > 0.5f ? 1.0 : 0.0, fade);
         fAbove.target = fP[kParamAbove];
         fBass.target = fP[kParamMonoBass];
@@ -238,9 +247,10 @@ public:
             double a = fHigh[1].process(fHigh[0].process(m));
             for (Biquad& b : fSpread)
                 a = b.process(a);
-            double side = sIn + fGain.next() * a;
+            double sb = fInWidth.next() * sIn;   // 1 x sIn = sIn, to the bit
             if (fBassOn || fMonoBass.z1 != 0.0 || fMonoBass.z2 != 0.0)
-                side = fMonoBass.process(side);
+                sb = fMonoBass.process(sb);
+            const double side = sb + fGain.next() * a;
             double yl = m + side, yr = m - side;
 
             const double g = fOut.next();
@@ -249,12 +259,15 @@ public:
                 yl *= g;
                 yr *= g;
             }
-            const double mono = fMono.next();
-            if (mono != 0.0)
+            // listening aids: the mono sum or the side, on both channels (the side wins if both are on)
+            const double mono = fMono.next(), sideCheck = fSide.next();
+            if (mono != 0.0 || sideCheck != 0.0)
             {
-                const double c = 0.5 * (yl + yr);
+                const double c = 0.5 * (yl + yr), d = 0.5 * (yl - yr);
                 yl += (c - yl) * mono;
                 yr += (c - yr) * mono;
+                yl += (d - yl) * sideCheck;
+                yr += (d - yr) * sideCheck;
             }
             const double b = fBypass.next();
             if (b == 1.0)
@@ -315,7 +328,7 @@ private:
     Biquad fHigh[2], fSpread[kSpread], fMonoBass;
     bool fBassOn = false;
     Glide fAbove, fBass;
-    Ramp fGain, fOut, fMono, fBypass;
+    Ramp fGain, fInWidth, fOut, fMono, fSide, fBypass;
     int fChunkLeft = 0;
     double fCorrA = 0.0, fLL = 0.0, fRR = 0.0, fLR = 0.0;
 };

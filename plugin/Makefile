@@ -15,7 +15,7 @@ include ../dpf/Makefile.plugins.mk
 
 TARGETS += vst3 clap
 ifneq ($(MACOS_OR_WINDOWS),true)
-TARGETS += lv2_sep
+TARGETS += lv2   # one binary: the interface reads the plugin (SCOPE, direct access)
 endif
 
 all: $(TARGETS)

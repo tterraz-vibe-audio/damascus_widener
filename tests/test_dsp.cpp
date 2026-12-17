@@ -96,9 +96,10 @@ static void run(Widener& w, const std::vector<float>& l, const std::vector<float
 }
 
 static Widener make(const double fs, const float width, const float above, const float bass = kMonoBassOff,
-                    const float out = 0.0f)
+                    const float out = 0.0f, const float inWidth = 100.0f)
 {
     Widener w;
+    w.setParameter(kParamInputWidth, inWidth);
     w.setParameter(kParamWidth, width);
     w.setParameter(kParamAbove, above);
     w.setParameter(kParamMonoBass, bass);
@@ -117,39 +118,44 @@ static double rms(const std::vector<float>& x, const size_t from = 0)
 
 static void testThumpsten()
 {
-    // a mono input: the output of Thumpsten's widen() at the same rate, to the bit
+    // a mono input: the output of Thumpsten's widen() at the same rate, to the bit, whatever the input
+    // mono bass (it filters the side of the input only, nothing here)
     const double rates[] = { 44100.0, 48000.0, 96000.0 };
     const float widths[] = { 0.0f, 0.5f, 18.0f, 50.0f, 100.0f };
     const float aboves[] = { 100.0f, 300.0f, 1234.5f, 2000.0f };
+    const float basses[] = { kMonoBassOff, 500.0f };
     const std::vector<float> x = noise(20000, 1);
     for (const double fs : rates)
         for (const float wd : widths)
             for (const float ab : aboves)
-            {
-                Widener w = make(fs, wd, ab);
-                std::vector<float> ol, orr;
-                run(w, x, x, ol, orr, 100);
-                ThumpstenWidth tl(-1, wd, ab, fs), tr(1, wd, ab, fs);
-                size_t bad = 0;
-                for (size_t i = 0; i < x.size(); ++i)
+                for (const float bs : basses)
                 {
-                    const float el = static_cast<float>(tl.widen(x[i]));
-                    const float er = static_cast<float>(tr.widen(x[i]));
+                    Widener w = make(fs, wd, ab, bs);
+                    std::vector<float> ol, orr;
+                    run(w, x, x, ol, orr, 100);
+                    ThumpstenWidth tl(-1, wd, ab, fs), tr(1, wd, ab, fs);
+                    size_t bad = 0;
+                    for (size_t i = 0; i < x.size(); ++i)
+                    {
+                        const float el = static_cast<float>(tl.widen(x[i]));
+                        const float er = static_cast<float>(tr.widen(x[i]));
 #ifdef __FAST_MATH__
-                    // -ffast-math (the options of the plugin): two places of the code may round differently
-                    if (std::fabs(el - ol[i]) > 1e-6f || std::fabs(er - orr[i]) > 1e-6f)
+                        // -ffast-math (the options of the plugin): two places of the code may round differently
+                        if (std::fabs(el - ol[i]) > 1e-6f || std::fabs(er - orr[i]) > 1e-6f)
 #else
-                    if (std::memcmp(&el, &ol[i], sizeof(float)) != 0 || std::memcmp(&er, &orr[i], sizeof(float)) != 0)
+                        if (std::memcmp(&el, &ol[i], sizeof(float)) != 0
+                            || std::memcmp(&er, &orr[i], sizeof(float)) != 0)
 #endif
-                        ++bad;
+                            ++bad;
+                    }
+                    CHECK(bad == 0, "Thumpsten's widen, fs %.0f width %g above %g mono bass %g: %zu samples differ",
+                          fs, wd, ab, bs, bad);
                 }
-                CHECK(bad == 0, "Thumpsten's widen, fs %.0f width %g above %g: %zu samples differ", fs, wd, ab, bad);
-            }
 }
 
 static void testIdentity()
 {
-    // width 0, mono bass off, output 0 dB: the input, to the bit (stereo input)
+    // width 0, input width 100 %, mono bass off, output 0 dB: the input, to the bit (stereo input)
     const std::vector<float> l = noise(10000, 2), r = noise(10000, 3);
     Widener w = make(48000.0, 0.0f, 300.0f);
     std::vector<float> ol, orr;
@@ -194,7 +200,8 @@ static void testMonoSum()
         // settings changed every block
         w.setParameter(kParamWidth, static_cast<float>((i / 480) % 101));
         w.setParameter(kParamAbove, 100.0f + static_cast<float>((i * 7) % 1900));
-        w.setParameter(kParamMonoBass, (i / 480) % 3 == 0 ? kMonoBassOff : 60.0f + static_cast<float>(i % 400));
+        w.setParameter(kParamMonoBass, (i / 480) % 3 == 0 ? kMonoBassOff : 60.0f + static_cast<float>(i % 19000));
+        w.setParameter(kParamInputWidth, static_cast<float>((i / 480 * 37) % 101));
         w.process(l.data() + i, r.data() + i, ol.data() + i, orr.data() + i, 480, m);
     }
     for (size_t i = 0; i < n; ++i)
@@ -244,6 +251,29 @@ static void testSpectrum()
         Widener v = make(fs, 0.0f, 300.0f, 150.0f);
         run(v, a, a, ol, orr);     // pure mid
         CHECK(std::memcmp(a.data(), ol.data(), n * sizeof(float)) == 0, "mono bass: the mid changed");
+    }
+    // input mono bass: the side added by WIDTH is not filtered (1.1.0).  The output is linear in the
+    // input: (width 100, bass b) - (width 0, bass b) is the added side, the same for b = 500 Hz and off
+    {
+        const std::vector<float> l = noise(n, 7), r = noise(n, 8);
+        std::vector<float> o[4][2];
+        const float wd[4] = { 100.0f, 0.0f, 100.0f, 0.0f }, bs[4] = { 500.0f, 500.0f, kMonoBassOff, kMonoBassOff };
+        for (int k = 0; k < 4; ++k)
+        {
+            Widener w = make(fs, wd[k], 100.0f, bs[k]);
+            run(w, l, r, o[k][0], o[k][1]);
+        }
+        double worst = 0.0, added = 0.0;
+        for (size_t i = 0; i < n; ++i)
+            for (int c = 0; c < 2; ++c)
+            {
+                const double d1 = static_cast<double>(o[0][c][i]) - o[1][c][i];
+                const double d2 = static_cast<double>(o[2][c][i]) - o[3][c][i];
+                worst = std::fmax(worst, std::fabs(d1 - d2));
+                added = std::fmax(added, std::fabs(d2));
+            }
+        CHECK(added > 0.1 && worst < 1e-6, "input mono bass 500 Hz changed the added side: %.2e (added %.2f)",
+              worst, added);
     }
 }
 
@@ -295,6 +325,31 @@ static void testMonoCheck()
     CHECK(worst < 1e-7, "mono check: L = R = (L + R) / 2 of the input, worst %.3g", worst);
 }
 
+static void testSideCheck()
+{
+    // SIDE: L = R = (L' - R') / 2 of the output without it; with MONO on too, SIDE wins
+    const std::vector<float> l = noise(4800, 14), r = noise(4800, 15);
+    std::vector<float> ol, orr, sl, sr;
+    Widener ref = make(48000.0, 80.0f, 300.0f, 150.0f, -3.0f, 60.0f);
+    run(ref, l, r, ol, orr);
+    for (int both = 0; both < 2; ++both)
+    {
+        Widener w = make(48000.0, 80.0f, 300.0f, 150.0f, -3.0f, 60.0f);
+        w.setParameter(kParamSideCheck, 1.0f);
+        w.setParameter(kParamMonoCheck, both ? 1.0f : 0.0f);
+        w.reset();
+        run(w, l, r, sl, sr);
+        double worst = 0.0;
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            const double d = 0.5 * (static_cast<double>(ol[i]) - orr[i]);
+            worst = std::fmax(worst, std::fmax(std::fabs(sl[i] - d), std::fabs(sr[i] - d)));
+        }
+        CHECK(worst < 1e-7, "side check%s: L = R = side of the output, worst %.3g", both ? " (mono on too)" : "",
+              worst);
+    }
+}
+
 static void testStability()
 {
     // every rate, settings at their ends and jumping: finite output, bounded
@@ -313,7 +368,8 @@ static void testStability()
             const uint32_t k = static_cast<uint32_t>(std::min<size_t>(300, n - i));
             const bool hi = (i / 300) % 2 == 0;
             w.setParameter(kParamAbove, hi ? 2000.0f : 100.0f);
-            w.setParameter(kParamMonoBass, hi ? kMonoBassOff : 500.0f);
+            w.setParameter(kParamMonoBass, hi ? kMonoBassOff : 20000.0f);
+            w.setParameter(kParamInputWidth, hi ? 100.0f : 0.0f);
             w.setParameter(kParamWidth, hi ? 0.0f : 100.0f);
             w.process(l.data() + i, r.data() + i, ol.data() + i, orr.data() + i, k, m);
         }
@@ -324,6 +380,45 @@ static void testStability()
         }
         CHECK(finite && peak < 40.0f, "stability at %.0f Hz: finite %d, peak %g", fs, finite, peak);
     }
+}
+
+static void testInputWidth()
+{
+    const double fs = 48000.0;
+    const size_t n = 9600;
+    const std::vector<float> l = noise(n, 12), r = noise(n, 13);
+    std::vector<float> ol, orr;
+    // input width 0, width 0: L' = R' = (L + R) / 2, to the bit
+    Widener a = make(fs, 0.0f, 300.0f, kMonoBassOff, 0.0f, 0.0f);
+    run(a, l, r, ol, orr, 100);
+    size_t bad = 0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const float m = static_cast<float>(0.5 * (static_cast<double>(l[i]) + r[i]));
+        if (std::memcmp(&m, &ol[i], sizeof(float)) != 0 || std::memcmp(&m, &orr[i], sizeof(float)) != 0)
+            ++bad;
+    }
+    CHECK(bad == 0, "input width 0: the output is not the mono sum, %zu samples", bad);
+    // input width 50, width 0: the side of the output is half the input's
+    Widener b = make(fs, 0.0f, 300.0f, kMonoBassOff, 0.0f, 50.0f);
+    run(b, l, r, ol, orr, 100);
+    double worst = 0.0;
+    for (size_t i = 0; i < n; ++i)
+        worst = std::fmax(worst, std::fabs(0.5 * (static_cast<double>(ol[i]) - orr[i])
+                                           - 0.25 * (static_cast<double>(l[i]) - r[i])));
+    CHECK(worst < 1e-7, "input width 50: side of the output, worst %.3g", worst);
+    // input width 0, width 100: the output of a mono input (the mono sum on both channels)
+    std::vector<float> m(n);
+    for (size_t i = 0; i < n; ++i)
+        m[i] = static_cast<float>(0.5 * (static_cast<double>(l[i]) + r[i]));
+    Widener c = make(fs, 100.0f, 300.0f, 2000.0f, 0.0f, 0.0f), d = make(fs, 100.0f, 300.0f);
+    std::vector<float> ml, mr;
+    run(c, l, r, ol, orr, 100);
+    run(d, m, m, ml, mr, 100);
+    worst = 0.0;
+    for (size_t i = 0; i < n; ++i)
+        worst = std::fmax(worst, std::fmax(std::fabs(ol[i] - ml[i]), std::fabs(orr[i] - mr[i])));
+    CHECK(worst < 1e-6, "input width 0, width 100: not the widened mono sum, worst %.3g", worst);
 }
 
 static void testGlide()
@@ -357,7 +452,9 @@ int main()
     testSpectrum();
     testMeters();
     testMonoCheck();
+    testSideCheck();
     testStability();
+    testInputWidth();
     testGlide();
     std::printf("%d passed, %d failed\n", gPassed, gFailed);
     return gFailed == 0 ? 0 : 1;

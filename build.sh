@@ -21,10 +21,12 @@ echo "== DSP tests, options of the plugin (DPF: -O3 -ffast-math)"
 FAST="-O3 -ffast-math -mtune=generic -msse -msse2 -mfpmath=sse"
 g++ $FAST -std=gnu++17 -Wall -Wextra -Iplugin tests/test_dsp.cpp -o build/test_dsp_fast
 ./build/test_dsp_fast
-echo "== Preferences tests (in an empty temporary home)"
+echo "== Preferences and user presets tests (in an empty temporary home)"
 g++ -O2 -std=gnu++17 -Iplugin tests/test_prefs.cpp -o build/test_prefs
 PREFS_HOME=$(mktemp -d)
 env -u XDG_CONFIG_HOME HOME="$PREFS_HOME" ./build/test_prefs
+g++ -O2 -std=gnu++17 -Wall -Wextra -Iplugin tests/test_user_presets.cpp -o build/test_user_presets
+env -u XDG_CONFIG_HOME HOME="$PREFS_HOME" ./build/test_user_presets
 rm -r "${PREFS_HOME:?}"
 echo "== Render tool, preview of the background pattern"
 g++ -O2 -std=gnu++17 -Wall -Wextra -Iplugin tools/render.cpp -o build/render

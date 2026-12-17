@@ -33,7 +33,7 @@
 
 \title{\textcolor{bronze}{\textsf{\textbf{DAMASCUS}}}~\textcolor{violet}{\textsf{WIDENER}}\\[4pt]
 \large Stereo widener --- user manual and description of the algorithm}
-\author{Version 1.0.0}
+\author{Version 1.1.0}
 \date{}
 
 \begin{document}
@@ -54,8 +54,9 @@ allpass filters, and adds the result to the left channel and subtracts it from t
 channels then differ, so the ear hears width; but their sum, the mono sound, is \textbf{exactly the
 input's}: nothing cancels when the mix is played in mono, on a phone or in a club.
 
-The lows below \ctl{ABOVE} are left as they come, so the kick and the bass stay in the centre; with
-\ctl{MONO BASS}, the lows of the whole stereo image are also made mono. The algorithm is the
+The lows below \ctl{ABOVE} are left as they come, so the kick and the bass stay in the centre. The
+input's own stereo has its own controls: \ctl{INPUT WIDTH} narrows it, down to mono, and \ctl{INPUT
+MONO BASS} makes only its lows mono. The algorithm is the
 \emph{Width} of the Thumpsten kick generator, applied here to any stereo or mono track.
 
 Damascus Widener is free software (GPL~3 or later). It comes as a VST3 and CLAP plugin for Windows
@@ -64,7 +65,7 @@ and Linux, and as an LV2 plugin for Linux. It adds no latency.
 % ==============================================================================================
 \section{Installation}
 
-\paragraph{Windows (64-bit).} Run the installer \texttt{Damascus-Widener-1.0.0-setup.exe}; or copy
+\paragraph{Windows (64-bit).} Run the installer \texttt{Damascus-Widener-1.1.0-setup.exe}; or copy
 the folder \texttt{damascus\_widener.vst3} into
 \texttt{C:\textbackslash Program Files\textbackslash Common Files\textbackslash VST3\textbackslash}
 and, if your music software reads CLAP, \texttt{damascus\_widener.clap} into
@@ -86,47 +87,79 @@ Then rescan the plugins in your music software: Damascus Widener shows up as a s
 \item Turn \ctl{WIDTH} up or down to taste; watch the \ctl{CORRELATION} bar fall as the sound gets wider.
 \item Press \ctl{MONO}: you hear the mono sum, the same as without the plugin. Press it again.
 \item On a whole mix or a bass-heavy sound, raise \ctl{ABOVE} so that the lows stay centred, and turn
-  \ctl{MONO BASS} up to make the lows of the input mono as well.
+  \ctl{INPUT MONO BASS} up to make the lows of the input mono as well.
 \end{enumerate}
 
 % ==============================================================================================
 \section{The interface}
 
-The window (900\,$\times$\,440, resizable) shows, from left to right, the three sections of the
-signal: \ctl{1 WIDTH}, \ctl{2 RESPONSE}, \ctl{3 OUTPUT}. Every control has a tooltip.
+The window (900\,$\times$\,440, resizable) shows the four sections of the signal: on the left
+\ctl{1 INPUT} above \ctl{2 WIDEN}, then \ctl{3 RESPONSE} and \ctl{4 OUTPUT}. Every control has a
+tooltip.
 
 \subsection{Header}
 \begin{itemize}
-\item \textbf{Presets}: the name of the current factory preset (a star after it when you have
-  changed a setting since). Click it, or use the arrows or the mouse wheel over it, to step through
-  the presets.
+\item \textbf{Presets}: the name of the current preset (a star after it when you have changed a
+  setting since). The arrows and the mouse wheel step through the presets (the factory ones, then
+  yours). A click opens the list: factory presets (FACTORY), yours (USER), and \emph{Save current
+  settings...} to save the settings: type the name in the box, Enter to save, Escape to give up (a
+  name already taken replaces that preset). The cross of one of your presets deletes it, on the second
+  click. Your presets are kept for every project on the computer (section~\ref{sec:files}).
+\item \ctl{A | B}: two sets of settings to compare; click A or B to switch. \ctl{A>B} (or
+  \ctl{B>A}) copies the current settings into the other set. Both are saved with the project.
+\item \ctl{RANDOM}: draws INPUT WIDTH, INPUT MONO BASS, WIDTH and ABOVE at random, each over the travel
+  of its knob; OUTPUT, MONO, SIDE and the bypass do not change. The preset is then called
+  \emph{Random}; A | B to compare.
 \item \ctl{ETCHED | POLISHED}: dark or light theme. The choice is kept for every project on the
   computer (section~\ref{sec:files}).
 \item \ctl{ACTIVE / BYPASSED}: bypass; the input then passes unchanged (crossfade of 10\,ms).
 \end{itemize}
 
-\subsection{1 WIDTH}
+\subsection{1 INPUT}
+The side of the input (what differs between its left and right). The mid is never touched, nor the
+side added by WIDEN.
+\begin{itemize}
+\item \ctl{WIDTH} (INPUT WIDTH, 0 to 100\,\%, default 100): the level of the side of the input; at
+  100\,\% it is unchanged, at 0 (``mono'') the input becomes mono and only the stereo of WIDEN is left.
+\item \ctl{MONO BASS} (INPUT MONO BASS, off, 20\,Hz to 20\,kHz): a high-pass (12\dB{} per octave) on
+  the side of the input: below this frequency the input becomes mono. The side added by WIDEN
+  vanishes in the mono sum, so an ABOVE lower than INPUT MONO BASS gives wide lows that lose nothing
+  on a mono system. Even at 20\,kHz, a little of the side above 20\,kHz is left: for an exact mono,
+  set INPUT WIDTH to 0.
+\end{itemize}
+
+\subsection{2 WIDEN}
 \begin{itemize}
 \item \ctl{WIDTH} (0 to 100\,\%, 0 = off): the level of the side added from the mid. At 100\,\%,
   the added side is the mid at $-3$\dB{} ($1/\sqrt2$).
 \item \ctl{ABOVE} (100 to 2000\,Hz): WIDTH spreads the sound above this frequency; below, the
   added side falls by 24\dB{} per octave and the lows stay as they come.
-\item \ctl{MONO BASS} (off, 20 to 500\,Hz): a high-pass (12\dB{} per octave) on the whole side,
-  that of the input included: below this frequency the sound becomes mono. The mid is not touched.
 \end{itemize}
 
-\subsection{2 RESPONSE}
-For a mono input, the level of the left output (\textcolor{bronze}{bronze}) and of the right output
+\subsection{3 RESPONSE | SCOPE}
+Two views, chosen with the tabs at the top right of the section (the choice is saved with the
+project).
+
+\paragraph{RESPONSE.} For a mono input, the level of the left output (\textcolor{bronze}{bronze}) and of the right output
 (\textcolor{violet}{violet}) over the frequency, and the level of the side (shaded). Above ABOVE the
 two curves take turns: at each frequency the sound leans a little to one side or the other, which
 spreads it; their sum, the mono sum (grey line), stays at 0\dB{} everywhere. Dashed lines mark
-ABOVE and MONO BASS.
+ABOVE and INPUT MONO BASS. INPUT has no effect on a mono input: the curves do not depend on it.
 
-\subsection{3 OUTPUT}
+\paragraph{SCOPE.} The output itself, as a vectorscope: each sample of the last 40 milliseconds is a
+dot, the mid $(L+R)$ up, the side $(L-R)$ across; L and R alone lie on the diagonals. A mono sound
+gives a vertical line, a wide sound a cloud, opposite channels (lost in mono) a horizontal line. The
+gain is automatic (shown under the view, up to $+24$\dB). Damascus copies its output for this view
+only while it is shown.
+
+\subsection{4 OUTPUT}
 \begin{itemize}
 \item \ctl{OUTPUT} ($-24$ to $+12$\dB): output gain.
 \item \ctl{MONO}: listen to the mono sum $(L+R)/2$ on both channels, to check the sound in mono.
   It is a listening aid: switch it off before you render.
+\item \ctl{SIDE}: listen to the side $(L-R)/2$ on both channels: what differs between left and right,
+  and vanishes in mono; you hear what WIDEN adds and what INPUT removes. MONO and SIDE exclude each
+  other (SIDE wins if automation sets both). A listening aid too.
 \item Meters \ctl{IN}, \ctl{L}, \ctl{R}: peaks of the input and of each output, in dBFS.
 \item \ctl{CORRELATION}: the correlation of the two outputs over the last 300\,ms, from $-1$ to $+1$.
   $+1$: mono; around 0: unrelated channels, very wide; below 0 (in red): opposite channels, which
@@ -148,7 +181,7 @@ Ctrl+click: back to the default. Right-click: type a value, then Enter (Escape c
 \begin{center}
 \begin{tabularx}{\textwidth}{l c c c L}
 \toprule
-Preset & WIDTH & ABOVE & MONO BASS & For \\
+Preset & WIDTH & ABOVE & INPUT MONO BASS & For \\
 \midrule
 Default & 50\,\% & 300\,Hz & off & a start for most sounds \\
 Subtle & 25\,\% & 500\,Hz & off & a little air, on a bus or a vocal \\
@@ -156,10 +189,12 @@ Wide & 100\,\% & 200\,Hz & off & leads, pads, plucks \\
 Highs only & 100\,\% & 1.5\,kHz & off & width in the highs, the body of the sound centred \\
 Wide, mono bass & 100\,\% & 300\,Hz & 120\,Hz & a mix or a bass-heavy synth \\
 Mono bass only & 0\,\% & 300\,Hz & 150\,Hz & no width: only the lows made mono \\
+Club bass & 50\,\% & 100\,Hz & 150\,Hz & wide lows that hold up on club subwoofers \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The factory presets are a starting point; they are not yet tuned by ear.
+All keep INPUT WIDTH at 100\,\%. The factory presets are a starting point; they are not yet tuned
+by ear.
 
 % ==============================================================================================
 \section{The algorithm}\label{sec:algo}
@@ -172,40 +207,43 @@ The factory presets are a starting point; they are not yet tuned by ear.
 \node[box, right=of ms] (hp) {high-pass ABOVE};
 \node[box, right=of hp] (ap) {12 allpasses};
 \node[box, below=of ap] (g) {$\times\, g$};
-\node[box, below=of ms] (add) {$s + g\,a$};
-\node[box, below=of add] (mb) {MONO BASS};
-\node[box, below=of mb] (out) {$L' = m + \mathrm{side}$, $R' = m - \mathrm{side}$};
+\node[box, below=of ms] (mb) {$\times\,e$, INPUT MONO BASS};
+\node[box, below=of mb] (add) {$B(e\,s) + g\,a$};
+\node[box, below=of add] (out) {$L' = m + \mathrm{side}$, $R' = m - \mathrm{side}$};
 \draw[->] (in) -- (ms);
 \draw[->] (ms) -- node[above]{$m$} (hp);
 \draw[->] (hp) -- (ap);
 \draw[->] (ap) -- node[right]{$a$} (g);
-\draw[->] (g) -- (add);
-\draw[->] (ms) -- node[left]{$s$} (add);
-\draw[->] (add) -- (mb);
-\draw[->] (mb) -- node[right]{side} (out);
+\draw[->] (g) |- (add);
+\draw[->] (ms) -- node[left]{$s$} (mb);
+\draw[->] (mb) -- (add);
+\draw[->] (add) -- node[right]{side} (out);
 \end{tikzpicture}
 \end{center}
 
 With $m = (L+R)/2$ and $s = (L-R)/2$, the plugin computes
 \[
-a = A\big(H(m)\big), \qquad \mathrm{side} = B\big(s + g\,a\big), \qquad
-L' = m + \mathrm{side}, \quad R' = m - \mathrm{side}, \qquad g = \frac{\text{WIDTH}}{100\sqrt2},
+a = A\big(H(m)\big), \qquad \mathrm{side} = B(e\,s) + g\,a, \qquad
+g = \frac{\text{WIDTH}}{100\sqrt2}, \qquad e = \frac{\text{INPUT WIDTH}}{100},
+\]
+\[
+L' = m + \mathrm{side}, \qquad R' = m - \mathrm{side},
 \]
 where $H$ is the high-pass at ABOVE (two second-order Butterworth sections, 24\dB{} per octave), $A$ a
 chain of 12 second-order allpass filters ($Q = 2$, at $200 \cdot 2^{(k+1/2)/2}$\,Hz, from 238\,Hz to
-10.8\,kHz: two turns of phase per octave) and $B$ the MONO BASS high-pass (second-order
-Butterworth, nothing when off). Hence $L' + R' = 2m = L + R$: \textbf{the mono sum is the input's},
+10.8\,kHz: two turns of phase per octave) and $B$ the INPUT MONO BASS high-pass (second-order
+Butterworth, nothing when off; at most at 0.45 times the sample rate). Hence $L' + R' = 2m = L + R$: \textbf{the mono sum is the input's},
 whatever the settings.
 
 For a mono input ($L = R = x$), $L' = (1 + c)\,x$ and $R' = (1 - c)\,x$ at each frequency, with
-$c = g\,H^2 A B$. Since $|A| = 1$, the level of each channel stays between $1 - g\,|H^2 B|$ and
-$1 + g\,|H^2 B|$: at WIDTH 100\,\%, from $-10.7$ to $+4.7$\dB{} above ABOVE; at 50\,\%, from $-3.8$ to
+$c = g\,H^2 A$ (INPUT MONO BASS plays no part). Since $|A| = 1$, the level of each channel stays
+between $1 - g\,|H|^2$ and $1 + g\,|H|^2$: at WIDTH 100\,\%, from $-10.7$ to $+4.7$\dB{} above ABOVE; at 50\,\%, from $-3.8$ to
 $+2.6$\dB. The phase of $A$ turns quickly with the frequency, so the channels take turns every
 quarter of an octave or so: this is what the ear hears as width, with no delay and no comb in the
 mono sum.
 
-Changes are smooth: WIDTH and OUTPUT glide in 20\,ms, ABOVE and MONO BASS glide in frequency (20\,ms),
-MONO and bypass crossfade in 10\,ms. With WIDTH at 0 and MONO BASS off, the output is the input,
+Changes are smooth: WIDTH and OUTPUT glide in 20\,ms, ABOVE and INPUT MONO BASS glide in frequency
+(20\,ms), MONO and bypass crossfade in 10\,ms. With WIDTH at 0, INPUT WIDTH at 100\,\% and INPUT MONO BASS off, the output is the input,
 sample for sample.
 
 % ==============================================================================================
@@ -214,7 +252,15 @@ sample for sample.
 \item Widening adds level on one channel at some frequencies (up to $+4.7$\dB{} at 100\,\%): a
   sound that peaked at 0\dBFS{} can go above it on one side. Lower \ctl{OUTPUT} if needed.
 \item On a sound that is already wide, Damascus keeps its side and adds its own: the correlation can
-  go below 0 because of the input. MONO BASS then helps for the lows.
+  go below 0 because of the input. INPUT MONO BASS then helps for the lows, INPUT WIDTH for the
+  whole spectrum.
+\item On a sound with dubious stereo (a chorus out of phase, a two-microphone recording): INPUT WIDTH
+  at 0 and WIDEN alone; all the stereo of the output then vanishes in the mono sum without loss. Not
+  on a whole mix: elements panned left or right would come back to the centre.
+\item For wide lows that hold up in a club (subwoofers fed with the mono sum): INPUT MONO BASS around
+  100 to 150\,Hz removes the stereo lows of the input, which would vanish on the subwoofers, and a
+  lower ABOVE gives width back through the added side, which takes nothing from them. The added side
+  needs headroom (up to $+4.7$\dB{} on one channel at 100\,\%). Preset \emph{Club bass}.
 \item Put it after the distortions and before the reverb: the reverb spreads the width further.
 \item A high ABOVE (1 to 2\,kHz) keeps the attack of a sound centred and spreads only its air.
 \end{itemize}
@@ -222,9 +268,11 @@ sample for sample.
 % ==============================================================================================
 \section{Files, projects and compatibility}\label{sec:files}
 \begin{itemize}
-\item The settings are saved with the project by the host (parameters \texttt{width},
-  \texttt{above}, \texttt{mono\_bass}, \texttt{output}, \texttt{mono\_check} and the bypass); all
-  can be automated.
+\item {\raggedright The settings are saved with the project by the host (parameters \texttt{input\_width},
+  \texttt{input\_mono\_bass}, \texttt{width}, \texttt{above}, \texttt{output}, \texttt{mono\_check},
+  \texttt{side\_check} and the bypass), all of which can be automated, with the inactive A | B set and the view of section 3.\par}
+\item Your presets: a text file \texttt{<name>.preset} per preset, in the folder \texttt{presets}
+  next to the preferences file below; they can be copied from one computer to another.
 \item Preference of the computer (theme), in the file
   \begin{itemize}
   \item on Windows: \texttt{\%APPDATA\%\textbackslash Damascus\textbackslash damascus.conf};
@@ -237,8 +285,10 @@ sample for sample.
 % ==============================================================================================
 \section{Known limitations}
 \begin{itemize}
-\item The factory presets are not yet tuned by ear; there are no user presets yet (save the
-  settings with the presets of your host).
+\item The factory presets are not yet tuned by ear. Your presets are not seen by the host (only in
+  the list of Damascus).
+\item SCOPE reads the output inside the plugin itself: in LV2, the interface asks the host for the
+  \emph{instance-access} extension (Ardour, Carla, REAPER have it).
 \item The background pattern of the window is computed when the window opens and when the theme
   changes: a short pause (0.2 to 0.4\,s).
 \end{itemize}

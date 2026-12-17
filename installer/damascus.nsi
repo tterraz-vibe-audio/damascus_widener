@@ -7,7 +7,7 @@ Unicode true
 !include "x64.nsh"
 
 !define NAME     "Damascus Widener"
-!define VERSION  "1.0.0"
+!define VERSION  "1.1.0"
 !define BUNDLE   "damascus_widener"
 !define MANUAL   "Damascus-Widener-manuel.pdf"
 !define MANUAL_EN "Damascus-Widener-manual.pdf"
